@@ -293,3 +293,124 @@ def test_search_returns_safe_error_when_database_query_fails(event_api, monkeypa
     response = client.get("/api/events/search", headers=headers)
     assert response.status_code == 503
     assert response.json() == {"detail": "Events are temporarily unavailable."}
+
+
+@pytest.fixture
+def editable_events(event_api, upcoming_events):
+    client, _, _ = event_api
+    with client.app.state.session_factory() as session:
+        return {
+            event.event_code: event.id
+            for event in session.query(Event).all()
+        }
+
+
+def test_patch_changes_only_sent_fields(event_api, editable_events):
+    client, headers, _ = event_api
+    event_id = editable_events["sold-out"]
+    url = f"/api/events/{event_id}"
+    original = next(
+        item for item in client.get("/api/events", headers=headers).json()
+        if item["id"] == event_id
+    )
+
+    response = client.patch(url, json={"venue": "New venue", "ticket_price_paise": 50100},
+                            headers=headers)
+    assert response.status_code == 200
+    expected = {**original, "venue": "New venue", "ticket_price_paise": 50100}
+    assert response.json() == expected
+    assert expected["seats_available"] == 0
+    assert expected in client.get("/api/events", headers=headers).json()
+
+
+def test_patch_requires_admin_and_valid_existing_id(event_api, editable_events):
+    client, headers, _ = event_api
+    url = f"/api/events/{editable_events['later']}"
+    details = {"name": "Updated event"}
+    assert client.patch(url, json=details).status_code == 401
+    assert client.patch(url, json=details,
+                        headers={"Authorization": "Bearer invalid"}).status_code == 401
+    credentials = {"email": "sam@example.com", "password": "a-long-test-password"}
+    assert client.post("/api/auth/register", json=credentials).status_code == 201
+    token = client.post("/api/auth/login", json=credentials).json()["access_token"]
+    assert client.patch(url, json=details,
+                        headers={"Authorization": f"Bearer {token}"}).status_code == 403
+    assert client.patch("/api/events/bad-id", json=details, headers=headers).status_code == 422
+    assert client.patch(f"/api/events/{uuid4()}", json=details, headers=headers).status_code == 404
+
+
+@pytest.mark.parametrize("event_code", ["past", "now"])
+def test_started_event_cannot_be_edited_or_rescheduled(event_api, editable_events, event_code):
+    client, headers, _ = event_api
+    response = client.patch(
+        f"/api/events/{editable_events[event_code]}",
+        json={"name": "Rescheduled", "starts_at": "2030-01-02T12:00:00Z"},
+        headers=headers,
+    )
+    assert response.status_code == 409
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, editable_events[event_code]).name == event_code
+
+
+def test_update_accepts_own_event_code_and_rejects_duplicate_atomically(
+    event_api, editable_events
+):
+    client, headers, _ = event_api
+    url = f"/api/events/{editable_events['later']}"
+    same_code = client.patch(url, json={"event_code": "later"}, headers=headers)
+    assert same_code.status_code == 200
+    duplicate = client.patch(url, json={"event_code": "sold-out", "name": "Should not save"},
+                             headers=headers)
+    assert duplicate.status_code == 409
+    assert "event code" in duplicate.json()["detail"].lower()
+    with client.app.state.session_factory() as session:
+        saved = session.get(Event, editable_events["later"])
+        assert (saved.event_code, saved.name) == ("later", "later")
+
+
+@pytest.mark.parametrize("details", [
+    {},
+    {"name": " "},
+    {"name": None},
+    {"seats_available": 50},
+    {"id": "different-id"},
+    {"ticket_price_paise": -1},
+    {"ticket_price_paise": 4.5},
+    {"starts_at": "2030-01-03T08:00:00"},
+    {"starts_at": "2030-01-01T06:00:00-05:00"},
+    {"starts_at": "2030-01-01T07:00:00-05:00"},
+    {"starts_at": "2030-01-03T08:00:00+09:00"},
+    {"time_zone": "Invalid/Zone"},
+])
+def test_patch_rejects_invalid_fields_without_changing_event(
+    event_api, editable_events, details
+):
+    client, headers, _ = event_api
+    before = client.get("/api/events", headers=headers).json()
+    response = client.patch(f"/api/events/{editable_events['later']}", json=details,
+                            headers=headers)
+    assert response.status_code == 422
+    assert client.get("/api/events", headers=headers).json() == before
+
+
+def test_patch_updates_schedule_and_preserves_instant_for_timezone_only_change(
+    event_api, editable_events
+):
+    client, headers, _ = event_api
+    url = f"/api/events/{editable_events['later']}"
+    start_only = client.patch(url, json={"starts_at": "2030-01-02T09:00:00-05:00"},
+                              headers=headers)
+    assert start_only.status_code == 200
+    assert start_only.json()["starts_at"] == "2030-01-02T14:00:00Z"
+
+    zone_only = client.patch(url, json={"time_zone": "Asia/Tokyo"}, headers=headers)
+    assert zone_only.status_code == 200
+    assert zone_only.json()["starts_at"] == start_only.json()["starts_at"]
+    assert zone_only.json()["time_zone"] == "Asia/Tokyo"
+
+    both = client.patch(url, json={
+        "starts_at": "2030-01-03T19:00:00+01:00", "time_zone": "Europe/Paris",
+    }, headers=headers)
+    assert both.status_code == 200
+    assert both.json()["starts_at"] == "2030-01-03T18:00:00Z"
+    assert both.json()["time_zone"] == "Europe/Paris"
