@@ -4,18 +4,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.routes import router as auth_router
 from app.auth.tokens import signing_key
-from app.database import database_url
+from app.database import database_url, register_sqlite_functions
 from app.events import router as events_router
 
 
 def create_app() -> FastAPI:
     jwt_secret = signing_key()
     engine = create_engine(database_url())
+    event.listen(engine, "connect", register_sqlite_functions)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

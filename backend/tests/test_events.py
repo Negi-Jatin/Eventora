@@ -245,6 +245,9 @@ def test_search_combines_filters_before_paging(event_api, upcoming_events):
     assert {event["event_code"] for event in matches} == {"sold-out", "same-time"}
     assert matches[0]["id"] < matches[1]["id"]
     assert any(event["seats_available"] == 0 for event in matches)
+    literal = client.get("/api/events/search", params={"name": "%_"}, headers=headers)
+    assert literal.status_code == 200
+    assert literal.json() == matches
     page = client.get(
         "/api/events/search", params={**queries, "limit": 1, "offset": 1}, headers=headers
     )

@@ -51,6 +51,17 @@ Use `GET /api/events?limit=20&offset=0` to page through results. `limit` is
 optional and accepts 1 to 100. `offset` skips results in that sorted order and
 defaults to 0. With neither parameter, the API returns all upcoming events.
 
+Use `GET /api/events/search?venue=Pune&category=concert&max_price_paise=50000`
+to filter the upcoming list. Name and venue match part of the text, and
+category matches the full value. Text matching ignores case. Combine filters
+with `limit` and `offset` to page through the matches.
+
+`starts_from` is inclusive and `starts_before` is exclusive. Both require a
+date and time with a UTC offset. Price bounds `min_price_paise` and
+`max_price_paise` are inclusive and can be equal. With no filters, search
+returns the same results as the upcoming list. Invalid filters return `422`.
+A database read failure returns `503` with `Events are temporarily unavailable.`
+
 ## My AI Usage
 
 I used OpenAI Codex to discuss the backend architecture and review each API
