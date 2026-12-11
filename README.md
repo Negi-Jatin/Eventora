@@ -36,6 +36,12 @@ After running the migration, create an admin from the backend directory with
 `uv run --locked python -m app.create_admin admin@example.com`. The command
 prompts for a password. Admins use the same login endpoint.
 
+Admins can create events at `POST /api/events` with a bearer token. Send
+`event_code`, `name`, `venue`, `category`, a future `starts_at` with its
+UTC offset, the venue's IANA `time_zone`, `ticket_price_paise`, and
+`seats_available`. For example, `2027-07-20T19:00:00-04:00` matches
+`America/New_York` on that date. The API returns a UUID and the start time in UTC.
+
 ## My AI Usage
 
 I used OpenAI Codex to discuss the backend architecture, the registration API

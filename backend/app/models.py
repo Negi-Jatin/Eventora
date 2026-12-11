@@ -1,4 +1,7 @@
-from sqlalchemy import CheckConstraint, String, UniqueConstraint
+from datetime import datetime
+from uuid import uuid4
+
+from sqlalchemy import CheckConstraint, DateTime, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -17,3 +20,22 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254))
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(10))
+
+
+class Event(Base):
+    __tablename__ = "events"
+    __table_args__ = (
+        UniqueConstraint("event_code", name="uq_events_event_code"),
+        CheckConstraint("ticket_price_paise >= 0", name="ck_events_price"),
+        CheckConstraint("seats_available >= 0", name="ck_events_seats"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    event_code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(200))
+    venue: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(80))
+    starts_at: Mapped[datetime] = mapped_column(DateTime())
+    time_zone: Mapped[str] = mapped_column(String(100))
+    ticket_price_paise: Mapped[int]
+    seats_available: Mapped[int]

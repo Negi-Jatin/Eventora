@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from app.auth.routes import router as auth_router
 from app.auth.tokens import signing_key
 from app.database import database_url
+from app.events import router as events_router
 
 
 def create_app() -> FastAPI:
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     app.state.jwt_secret = jwt_secret
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     app.include_router(auth_router)
+    app.include_router(events_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
