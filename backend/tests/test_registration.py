@@ -88,3 +88,35 @@ def test_validation_errors_do_not_echo_password(registration_client) -> None:
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", "password"]
     assert password not in response.text
+
+
+def test_login_returns_bearer_token_for_registered_user(registration_client) -> None:
+    client, _ = registration_client
+    password = "a-long-test-password"
+    registration = client.post(
+        "/api/auth/register", json={"email": "sam@example.com", "password": password}
+    )
+    assert registration.status_code == 201
+
+    response = client.post(
+        "/api/auth/login", json={"email": "SAM@example.com", "password": password}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["token_type"] == "bearer"
+    assert response.json()["access_token"]
+
+
+def test_login_uses_same_error_for_unknown_email_and_wrong_password(registration_client) -> None:
+    client, _ = registration_client
+    assert client.post(
+        "/api/auth/register",
+        json={"email": "sam@example.com", "password": "a-long-test-password"},
+    ).status_code == 201
+
+    for email in ("sam@example.com", "unknown@example.com"):
+        response = client.post(
+            "/api/auth/login", json={"email": email, "password": "wrong-password"}
+        )
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Invalid email or password."}
