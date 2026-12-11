@@ -414,3 +414,38 @@ def test_patch_updates_schedule_and_preserves_instant_for_timezone_only_change(
     assert both.status_code == 200
     assert both.json()["starts_at"] == "2030-01-03T18:00:00Z"
     assert both.json()["time_zone"] == "Europe/Paris"
+
+
+@pytest.mark.parametrize("failure", ["read", "commit"])
+def test_patch_handles_database_failure_without_saving_changes(
+    event_api, editable_events, monkeypatch, failure
+):
+    client, headers, _ = event_api
+    url = f"/api/events/{editable_events['later']}"
+    original_get = Session.get
+
+    def unavailable():
+        return OperationalError("UPDATE ...", {}, sqlite3.OperationalError("database is locked"))
+
+    def fail_event_read(session, model, *args, **kwargs):
+        if model is Event:
+            raise unavailable()
+        return original_get(session, model, *args, **kwargs)
+
+    def fail_commit(session):
+        raise unavailable()
+
+    with monkeypatch.context() as patch:
+        if failure == "read":
+            patch.setattr(Session, "get", fail_event_read)
+        else:
+            patch.setattr(Session, "commit", fail_commit)
+        response = client.patch(url, json={"name": "Should not save"}, headers=headers)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database is temporarily unavailable."}
+
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, editable_events["later"]).name == "later"
+    retry = client.patch(url, json={"name": "Retry succeeded"}, headers=headers)
+    assert retry.status_code == 200
+    assert retry.json()["name"] == "Retry succeeded"

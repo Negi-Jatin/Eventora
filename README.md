@@ -72,7 +72,8 @@ this edit operation.
 A new `starts_at` must be in the future, and its offset must match the venue
 time zone. Editing just `time_zone` keeps the same UTC start time. An event
 that has already started returns `409`, including when the requested edit
-tries to reschedule it.
+tries to reschedule it. If the database cannot complete the edit, the API
+returns `503`.
 
 ## My AI Usage
 
