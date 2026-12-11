@@ -1,15 +1,18 @@
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
+import jwt
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from app import create_admin
+from app import create_admin, events
 from app.main import create_app
+from app.models import Event
 
 
 @pytest.fixture
@@ -115,3 +118,93 @@ def test_invalid_event_fields_are_rejected(event_api, event_details, field, valu
     assert response.json()["detail"][0]["loc"] == ["body", field]
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+
+
+@pytest.fixture
+def upcoming_events(event_api, monkeypatch):
+    client, _, _ = event_api
+    now = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(events, "datetime", FrozenDatetime)
+    starts = [
+        ("later", datetime(2030, 1, 1, 8, tzinfo=ZoneInfo("America/New_York")), 2),
+        ("now", now, 1),
+        ("past", now - timedelta(seconds=1), 1),
+        ("sold-out", datetime(2030, 1, 1, 21, 30, tzinfo=ZoneInfo("Asia/Tokyo")), 0),
+        ("same-time", now + timedelta(minutes=30), 3),
+    ]
+    with client.app.state.session_factory() as session:
+        for code, start, seats in starts:
+            session.add(Event(
+                id=str(uuid4()),
+                event_code=code,
+                name=code,
+                venue="Test venue",
+                category="concert",
+                starts_at=start.astimezone(timezone.utc).replace(tzinfo=None),
+                time_zone=str(start.tzinfo),
+                ticket_price_paise=49950,
+                seats_available=seats,
+            ))
+        session.commit()
+
+
+def test_lists_upcoming_events_in_stable_order(event_api, upcoming_events):
+    client, headers, _ = event_api
+    response = client.get("/api/events", headers=headers)
+    assert response.status_code == 200
+    items = response.json()
+    assert len(items) == 3
+    assert {item["event_code"] for item in items[:2]} == {"sold-out", "same-time"}
+    assert items[0]["id"] < items[1]["id"]
+    assert items[2]["event_code"] == "later"
+    assert items[0]["starts_at"] == items[1]["starts_at"] == "2030-01-01T12:30:00Z"
+    sold_out = next(item for item in items if item["event_code"] == "sold-out")
+    assert sold_out["seats_available"] == 0
+    assert sold_out["time_zone"] == "Asia/Tokyo"
+    assert sold_out["ticket_price_paise"] == 49950
+
+
+def test_regular_user_can_list_events_and_empty_list_returns_200(event_api):
+    client, _, _ = event_api
+    credentials = {"email": "sam@example.com", "password": "a-long-test-password"}
+    assert client.post("/api/auth/register", json=credentials).status_code == 201
+    token = client.post("/api/auth/login", json=credentials).json()["access_token"]
+    response = client.get("/api/events", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_list_rejects_missing_invalid_and_expired_tokens(event_api):
+    client, admin_headers, _ = event_api
+    secret = client.app.state.jwt_secret
+    admin_token = admin_headers["Authorization"].split()[1]
+    claims = jwt.decode(admin_token, secret, algorithms=["HS256"])
+    claims["exp"] = datetime.now(timezone.utc) - timedelta(seconds=1)
+    expired = jwt.encode(claims, secret, algorithm="HS256")
+    assert client.get("/api/events").status_code == 401
+    for token in ("invalid", expired):
+        response = client.get("/api/events", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 401
+
+
+def test_list_can_paginate_in_sorted_order(event_api, upcoming_events):
+    client, headers, _ = event_api
+    items = client.get("/api/events", headers=headers).json()
+    page = client.get("/api/events", params={"limit": 1, "offset": 1}, headers=headers)
+    assert page.status_code == 200
+    assert page.json() == items[1:2]
+    beyond_end = client.get("/api/events", params={"offset": 50}, headers=headers)
+    assert beyond_end.status_code == 200
+    assert beyond_end.json() == []
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+def test_list_rejects_invalid_pagination(event_api, params):
+    client, headers, _ = event_api
+    assert client.get("/api/events", params=params, headers=headers).status_code == 422
