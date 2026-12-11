@@ -25,11 +25,21 @@ Public registration is available at `POST /api/auth/register`. It accepts an
 email and a password of 8 to 128 characters. Public registration creates a
 regular user. Emails are stored in lowercase and must be unique.
 
+Log in at `POST /api/auth/login` with the same email and password. A successful
+login returns `access_token` and `token_type` (`bearer`). Send the token as
+`Authorization: Bearer <access_token>` to protected routes. Tokens expire after
+one hour. Set `BOOKING_JWT_SECRET` to a strong random secret of at least 32 bytes
+to keep tokens valid across server restarts. Local runs use a temporary key when
+the variable is unset.
+
+After running the migration, create an admin from the backend directory with
+`uv run --locked python -m app.create_admin admin@example.com`. The command
+prompts for a password. Admins use the same login endpoint.
+
 ## My AI Usage
 
-OpenAI Codex helped discuss the architecture and set up the FastAPI project and
-pytest runner. It drafted the registration tests before implementing the route,
-SQLite migration, and password hashing. It then helped separate the HTTP route
-from the registration service while keeping the same API tests. This section
-will track further use and include my own reflection before submission.
+I used OpenAI Codex to discuss the backend architecture, the registration API
+contract, and how to break the work into TDD steps. Codex also helped implement
+the registration flow and handled routine setup for FastAPI, pytest, and Alembic.
+
 Original assessment conversations belong in `prompts/`.

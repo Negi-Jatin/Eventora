@@ -8,10 +8,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.routes import router as auth_router
+from app.auth.tokens import signing_key
 from app.database import database_url
 
 
 def create_app() -> FastAPI:
+    jwt_secret = signing_key()
     engine = create_engine(database_url())
 
     @asynccontextmanager
@@ -22,6 +24,7 @@ def create_app() -> FastAPI:
             engine.dispose()
 
     app = FastAPI(title="Event Ticket Booking API", lifespan=lifespan)
+    app.state.jwt_secret = jwt_secret
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     app.include_router(auth_router)
 

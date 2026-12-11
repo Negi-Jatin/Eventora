@@ -1,12 +1,19 @@
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Annotated
 
+import jwt
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import Depends
 from fastapi.testclient import TestClient
 
+from app import create_admin
+from app.auth.tokens import require_admin
 from app.main import create_app
+from app.models import User
 
 
 @pytest.fixture
@@ -120,3 +127,44 @@ def test_login_uses_same_error_for_unknown_email_and_wrong_password(registration
         )
         assert response.status_code == 401
         assert response.json() == {"detail": "Invalid email or password."}
+
+
+def test_admin_access_checks_token_and_account_role(registration_client, monkeypatch) -> None:
+    client, _ = registration_client
+    password = "a-long-test-password"
+
+    @client.app.get("/admin-test")
+    def admin_only(admin: Annotated[User, Depends(require_admin)]) -> dict[str, str]:
+        return {"email": admin.email}
+
+    user = {"email": "sam@example.com", "password": password}
+    assert client.post("/api/auth/register", json=user).status_code == 201
+    monkeypatch.setattr("sys.argv", ["create_admin", "admin@example.com"])
+    monkeypatch.setattr(create_admin, "getpass", lambda prompt: password)
+    create_admin.main()
+
+    user_token = client.post("/api/auth/login", json=user).json()["access_token"]
+    admin_token = client.post(
+        "/api/auth/login", json={"email": "admin@example.com", "password": password}
+    ).json()["access_token"]
+    secret = client.app.state.jwt_secret
+    claims = jwt.decode(admin_token, secret, algorithms=["HS256"])
+    expired_token = jwt.encode(
+        {**claims, "exp": datetime.now(timezone.utc) - timedelta(seconds=1)},
+        secret,
+        algorithm="HS256",
+    )
+    wrong_signature = jwt.encode(claims, "x" * 32, algorithm="HS256")
+    missing_account = jwt.encode({**claims, "sub": "999"}, secret, algorithm="HS256")
+
+    assert client.get("/admin-test").status_code == 401
+    for token in (expired_token, wrong_signature, missing_account):
+        response = client.get("/admin-test", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 401
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert client.get(
+        "/admin-test", headers={"Authorization": f"Bearer {user_token}"}
+    ).status_code == 403
+    response = client.get("/admin-test", headers={"Authorization": f"Bearer {admin_token}"})
+    assert response.status_code == 200
+    assert response.json() == {"email": "admin@example.com"}
