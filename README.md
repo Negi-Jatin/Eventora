@@ -29,5 +29,7 @@ regular user. Emails are stored in lowercase and must be unique.
 
 OpenAI Codex helped discuss the architecture and set up the FastAPI project and
 pytest runner. It drafted the registration tests before implementing the route,
-SQLite migration, and password hashing. This section will track further use and include my own reflection
-before submission. Original assessment conversations belong in `prompts/`.
+SQLite migration, and password hashing. It then helped separate the HTTP route
+from the registration service while keeping the same API tests. This section
+will track further use and include my own reflection before submission.
+Original assessment conversations belong in `prompts/`.

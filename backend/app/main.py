@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import auth
+from app.auth.routes import router as auth_router
 from app.database import database_url
 
 
@@ -23,7 +23,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="Event Ticket Booking API", lifespan=lifespan)
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
-    app.include_router(auth.router)
+    app.include_router(auth_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
