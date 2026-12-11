@@ -1,6 +1,9 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -10,6 +13,9 @@ from app.main import create_app
 def registration_client(tmp_path, monkeypatch):
     database_file = tmp_path / "test.sqlite3"
     monkeypatch.setenv("BOOKING_DATABASE_URL", f"sqlite:///{database_file}")
+
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    command.upgrade(config, "head")
 
     with TestClient(create_app()) as client:
         yield client, database_file

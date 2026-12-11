@@ -1,8 +1,43 @@
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import auth
+from app.database import database_url
 
 
 def create_app() -> FastAPI:
-    return FastAPI(title="Event Ticket Booking API")
+    engine = create_engine(database_url())
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            engine.dispose()
+
+    app = FastAPI(title="Event Ticket Booking API", lifespan=lifespan)
+    app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    app.include_router(auth.router)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={
+                "detail": [
+                    {"loc": issue["loc"], "msg": issue["msg"], "type": issue["type"]}
+                    for issue in error.errors()
+                ],
+            },
+        )
+
+    return app
 
 
 app = create_app()
