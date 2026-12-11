@@ -53,15 +53,17 @@ defaults to 0. With neither parameter, the API returns all upcoming events.
 
 ## My AI Usage
 
-I used OpenAI Codex to discuss the backend architecture, the registration API
-contract, and how to break the work into TDD steps. Codex also helped implement
-the registration flow and handled routine setup for FastAPI, pytest, and Alembic.
+I used OpenAI Codex to discuss the backend architecture and review each API
+contract before coding. During auth review, I asked how public signup blocks
+admin access, how JWT secrets are stored, and how the API handles duplicate
+accounts and unique IDs.
 
-For events, I specified worldwide venue support, a future start, and at least
-one seat at creation. I agreed to store ticket prices in paise. I reviewed the
-upcoming list behavior with Codex and approved the UTC
-cutoff, stable ordering, and visibility of sold-out events. I asked for a query
-design that can support search, filters, and pagination. Codex turned those
-decisions into backend code and tests.
+I set the event creation rules for future start times, worldwide venues, and
+at least one seat. I agreed to store prices in paise and approved keeping
+sold-out events in the upcoming list. I also asked for a query design that can
+support search, filters, and pagination.
+
+Codex handled routine setup and translated the agreed rules into backend
+validation, endpoint code, and tests.
 
 Original assessment conversations belong in `prompts/`.
