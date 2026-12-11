@@ -9,6 +9,9 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app import create_admin, events
 from app.main import create_app
@@ -208,3 +211,82 @@ def test_list_can_paginate_in_sorted_order(event_api, upcoming_events):
 def test_list_rejects_invalid_pagination(event_api, params):
     client, headers, _ = event_api
     assert client.get("/api/events", params=params, headers=headers).status_code == 422
+
+
+def test_search_without_filters_matches_upcoming_list(event_api, upcoming_events):
+    client, headers, _ = event_api
+    search = client.get("/api/events/search", headers=headers)
+    assert search.status_code == 200
+    assert search.json() == client.get("/api/events", headers=headers).json()
+    assert client.get("/api/events/search").status_code == 401
+
+
+def test_search_combines_filters_before_paging(event_api, upcoming_events):
+    client, headers, _ = event_api
+    with client.app.state.session_factory() as session:
+        session.execute(
+            update(Event).where(Event.event_code.in_(("sold-out", "same-time"))).values(
+                name="Zürich 100%_Live", venue="Zürich Hall", category="Concert",
+            )
+        )
+        session.commit()
+    queries = {
+        "name": "100%_live",
+        "venue": "ZÜRICH",
+        "category": "CONCERT",
+        "starts_from": "2030-01-01T21:30:00+09:00",
+        "starts_before": "2030-01-01T22:00:00+09:00",
+        "min_price_paise": 49950,
+        "max_price_paise": 49950,
+    }
+    response = client.get("/api/events/search", params=queries, headers=headers)
+    assert response.status_code == 200
+    matches = response.json()
+    assert {event["event_code"] for event in matches} == {"sold-out", "same-time"}
+    assert matches[0]["id"] < matches[1]["id"]
+    assert any(event["seats_available"] == 0 for event in matches)
+    page = client.get(
+        "/api/events/search", params={**queries, "limit": 1, "offset": 1}, headers=headers
+    )
+    assert page.status_code == 200
+    assert page.json() == matches[1:]
+    for changed_filter in (
+        {"category": "con"},
+        {"name": "%x_"},
+        {"name": "100%_missing"},
+        {"min_price_paise": 49951, "max_price_paise": 49951},
+        {"starts_from": "2030-01-01T12:00:00Z", "starts_before": "2030-01-01T12:30:00Z"},
+    ):
+        empty = client.get(
+            "/api/events/search", params={**queries, **changed_filter}, headers=headers
+        )
+        assert empty.status_code == 200
+        assert empty.json() == []
+
+
+@pytest.mark.parametrize("params", [
+    {"venue": "   "},
+    {"starts_from": "2030-01-01T12:30:00"},
+    {"starts_from": "123456"},
+    {"starts_from": "2030-01-01T13:30:00Z", "starts_before": "2030-01-01T13:30:00Z"},
+    {"starts_from": "2030-01-02T13:30:00Z", "starts_before": "2030-01-01T13:30:00Z"},
+    {"min_price_paise": 501, "max_price_paise": 500},
+    {"min_price_paise": -1},
+    {"max_price_paise": "499.5"},
+    {"limit": 101},
+])
+def test_search_rejects_invalid_filters(event_api, params):
+    client, headers, _ = event_api
+    assert client.get("/api/events/search", params=params, headers=headers).status_code == 422
+
+
+def test_search_returns_safe_error_when_database_query_fails(event_api, monkeypatch):
+    client, headers, _ = event_api
+
+    def fail_query(*args, **kwargs):
+        raise OperationalError("SELECT ...", {}, sqlite3.OperationalError("database is locked"))
+
+    monkeypatch.setattr(Session, "scalars", fail_query)
+    response = client.get("/api/events/search", headers=headers)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Events are temporarily unavailable."}
