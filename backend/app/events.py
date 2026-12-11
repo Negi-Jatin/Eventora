@@ -3,12 +3,13 @@ from datetime import datetime, timezone
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth.tokens import require_admin
+from app.auth.tokens import require_admin, require_user
 from app.database import get_session
 from app.models import Event
 
@@ -63,6 +64,25 @@ class EventResponse(EventDetails):
     def restore_utc_offset(cls, value: datetime) -> datetime:
         # SQLite's DateTime column stores our normalized UTC timestamps without an offset.
         return value.replace(tzinfo=timezone.utc)
+
+
+class EventPagination(BaseModel):
+    limit: int | None = Field(default=None, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=SQLITE_MAX_INTEGER)
+
+
+def upcoming_events_query() -> Select[tuple[Event]]:
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    return select(Event).where(Event.starts_at > now_utc).order_by(Event.starts_at, Event.id)
+
+
+@router.get("", response_model=list[EventResponse], dependencies=[Depends(require_user)])
+def list_upcoming_events(
+    pagination: Annotated[EventPagination, Query()],
+    session: Annotated[Session, Depends(get_session)],
+) -> list[Event]:
+    query = upcoming_events_query().limit(pagination.limit).offset(pagination.offset)
+    return list(session.scalars(query))
 
 
 @router.post(
