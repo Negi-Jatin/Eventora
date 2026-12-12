@@ -43,7 +43,7 @@ UTC offset, the venue's IANA `time_zone`, `ticket_price_paise`, and
 `America/New_York` on that date. The API returns a UUID and the start time in UTC.
 
 Any signed-in user can call `GET /api/events` with a bearer token. It returns
-events that start strictly after the current time, earliest first, with ID
+uncancelled events that start strictly after the current time, earliest first, with ID
 breaking ties. Sold-out events still appear with zero available seats. An empty
 result is `[]`.
 

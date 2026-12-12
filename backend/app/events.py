@@ -181,7 +181,11 @@ class EventSearch(EventPagination):
 
 def upcoming_events_query() -> Select[tuple[Event]]:
     now_utc = storage_time(datetime.now(timezone.utc))
-    return select(Event).where(Event.starts_at > now_utc).order_by(Event.starts_at, Event.id)
+    return (
+        select(Event)
+        .where(Event.starts_at > now_utc, Event.cancelled_at.is_(None))
+        .order_by(Event.starts_at, Event.id)
+    )
 
 
 def fetch_event_page(
