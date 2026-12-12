@@ -64,3 +64,24 @@ def test_invalid_booking_is_rejected(migrated_session, count, total, status):
                                   booked_at, status)
             VALUES (:id, 1, :event_id, :count, :total, CURRENT_TIMESTAMP, :status)
         """), dict(id=str(uuid4()), event_id=event_id, count=count, total=total, status=status))
+
+
+@pytest.mark.parametrize("change", [
+    "status = 'cancelled'",
+    "cancelled_at = CURRENT_TIMESTAMP",
+])
+def test_booking_status_and_timestamp_must_change_together(migrated_session, change):
+    session, event_id = migrated_session
+    session.execute(text("""
+        INSERT INTO bookings (id, user_id, event_id, ticket_count, total_price_paise)
+        VALUES (:id, 1, :event_id, 1, 500)
+    """), {"id": str(uuid4()), "event_id": event_id})
+    session.commit()
+    with pytest.raises(IntegrityError, match="ck_bookings_cancellation"):
+        session.execute(text(f"UPDATE bookings SET {change}"))
+    session.rollback()
+    session.execute(text("""
+        UPDATE bookings SET status = 'cancelled', cancelled_at = CURRENT_TIMESTAMP
+    """))
+    session.commit()
+    assert session.scalar(text("SELECT cancelled_at FROM bookings")) is not None
