@@ -7,6 +7,12 @@ import Icon from './Icon'
 import { Dialog, EventFlow } from './dialogs'
 
 const prints = ['DEMO-BLOOM', 'DEMO-SCRIPT', 'DEMO-RUN', 'DEMO-CLAY']
+const photos = [
+  'ECHOES','STAGE','TECH','PRINT',
+  'JAZZ','RALLY','LAUGH','LIGHT',
+  'WEB','WALK','BASS','IMPROV',
+].map(code => 'DEMO-' + code)
+const quickDates = {today:'Today', tomorrow:'Tomorrow', weekend:'This Weekend'}
 const categories = ['Music', 'Comedy', 'Sports', 'Theatre', 'Workshops', 'Tech']
 const readFilters = () => Object.fromEntries(new URLSearchParams(location.search))
 
@@ -18,13 +24,12 @@ export function Artwork({ event, banner = false }) {
   }
   const index = prints.indexOf(event.event_code)
   if (index !== -1) return <div className={'artwork print print-' + index} />
-  if (banner || event.event_code === 'DEMO-ECHOES') return <div className="artwork echoes" />
-  if (event.event_code.startsWith('DEMO-')) {
-    const hue = [...event.event_code].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) * 37
-    return <div className="artwork type-poster" aria-hidden="true" style={{'--hue':hue}}>
-      <Icon name={event.category} size={42} /><strong>{event.name}</strong><span>{event.venue}</span>
-    </div>
-  }
+  if (banner) return <div className="artwork echoes" />
+  const photo = photos.indexOf(event.event_code)
+  if (photo >= 0) return <div className="artwork photo" aria-hidden="true"
+    style={{backgroundPosition: `${photo % 4 * 100 / 3}% ${Math.floor(photo / 4) * 50}%`}}>
+    <strong>{event.name}</strong>
+  </div>
   return <div className={'artwork fallback ' + event.category.toLowerCase().replace(/[^a-z]/g, '')}>
     <Icon name={event.category} size={58} />{event.category}
   </div>
@@ -79,6 +84,8 @@ function Filters({ filters, update, close }) {
     const values = Object.fromEntries(new FormData(e.currentTarget))
     if (values.from && values.to && values.from > values.to) return setError('Choose an end date on or after the start date.')
     if (values.max && Number(values.min) > Number(values.max)) return setError('Maximum price must be at least the minimum.')
+    if (values.from || values.to) values.when = ''
+    if (Number(values.min) > 0) values.free = ''
     update({ ...values, open: values.open || '' })
     close()
   }
@@ -142,10 +149,14 @@ function App() {
   }
   const visible = matchingEvents(events || [], filters)
   const activeFilters = ['from','to','min','max','open'].some(key => filters[key])
-  const filtered = filters.q || filters.category || activeFilters
+  const filtered = filters.q || filters.category || activeFilters || filters.when || filters.free
   const chips = ['All', ...categories]
   for (const {category} of events || []) {
     if (!chips.some(c => c.toLowerCase() === category.toLowerCase())) chips.push(category)
+  }
+  function browse(criteria) {
+    update(criteria, true)
+    window.scrollTo(0, 0)
   }
   const explore = event => setModal({page: 'details', event})
   const book = event => setModal({page: token ? 'book' : 'login', event})
@@ -170,6 +181,13 @@ function App() {
         return <button key={name} aria-pressed={(filters.category || '') === value}
           onClick={() => update({category:value})}><Icon name={name} />{value || 'All events'}</button>
       })}</div>
+      <div className="quick" role="group" aria-label="Quick filters">
+        {Object.entries(quickDates).map(([key, label]) =>
+          <button key={key} aria-pressed={filters.when === key}
+            onClick={() => update({when:filters.when === key ? '' : key, from:'', to:''})}>{label}</button>)}
+        <button aria-pressed={!!filters.free}
+          onClick={() => update({free:filters.free ? '' : '1', min:''})}>Free Events</button>
+      </div>
       <div className="toolbar">
         <h2>{filtered ? 'Search results' : 'Upcoming events'}</h2>
         <button className="control" aria-label="Filters" aria-pressed={activeFilters} onClick={() => setModal({page:'filters'})}>
@@ -209,17 +227,21 @@ function App() {
       <div className="footer-links">
         <div><a className="brand" href="/"><span>E</span>Eventora</a>
           <p>Find your next live experience.</p></div>
-        <div><strong>Explore</strong>
+        <div><strong>Discover</strong>
+          <button onClick={() => browse({})}>All events</button>
+          <button onClick={() => browse({when:'weekend'})}>This weekend</button>
+          <button onClick={() => browse({free:'1'})}>Free events</button>
+        </div>
+        <div><strong>Categories</strong>
           <div className="footer-categories">{categories.map(category =>
-            <button key={category} onClick={() => {
-              update({category}, true)
-              window.scrollTo(0, 0)
-            }}>{category}</button>)}</div>
+            <button key={category} onClick={() => browse({category})}>{category}</button>)}</div>
         </div>
         <div><strong>Account</strong>
           <button onClick={() => setModal({page:token ? 'history' : 'login'})}>
             {token ? 'My bookings' : 'Sign in'}
           </button>
+          {token ? <button onClick={() => authenticate(null)}>Sign out</button>
+            : <button onClick={() => setModal({page:'register'})}>Create account</button>}
         </div>
       </div>
       <div className="footer-base">© {new Date().getFullYear()} Eventora

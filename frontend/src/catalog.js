@@ -30,9 +30,25 @@ export function eventDate(event, withTime = false) {
   })
 }
 
-export function matchingEvents(events, filters) {
+function localRange(when, now) {
+  if (!['today','tomorrow','weekend'].includes(when)) return null
+  const weekend = when === 'weekend'
+  const offset = weekend ? (now.getDay() ? 6 - now.getDay() : 0) : Number(when === 'tomorrow')
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
+  const end = new Date(start)
+  end.setDate(start.getDate() + (weekend && start.getDay() === 6 ? 2 : 1))
+  return {start, end}
+}
+
+export function matchingEvents(events, filters, now = new Date()) {
+  const range = localRange(filters.when, now)
   const search = filters.q?.trim().toLowerCase()
   const matches = events.filter(event => {
+    if (filters.free && event.ticket_price_paise !== 0) return false
+    if (range) {
+      const time = new Date(event.starts_at)
+      if (time <= now || time < range.start || time >= range.end) return false
+    }
     if (search && ![event.name, event.venue].some(text => text.toLowerCase().includes(search))) return false
     if (filters.category && event.category.toLowerCase() !== filters.category.toLowerCase()) return false
     if (filters.open && !event.seats_available) return false
