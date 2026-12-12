@@ -256,6 +256,57 @@ def test_list_rejects_invalid_pagination(event_api, params):
     assert client.get("/api/events", params=params, headers=headers).status_code == 422
 
 
+@pytest.fixture
+def search_with_cancellation(event_api, upcoming_events):
+    client, headers, _ = event_api
+    with client.app.state.session_factory() as session:
+        session.execute(
+            update(Event).where(Event.event_code == "same-time").values(
+                name="Rock Concert",
+                starts_at=datetime(2030, 1, 1, 12, 15),
+                cancelled_at=datetime(2030, 1, 1, 11),
+            )
+        )
+        session.commit()
+    return client, headers
+
+
+@pytest.mark.parametrize("params", [
+    {},
+    {"venue": "Test venue"},
+    {"category": "concert"},
+    {"min_price_paise": 49950, "max_price_paise": 49950},
+    {"starts_from": "2030-01-01T12:00:00Z", "starts_before": "2030-01-01T14:00:00Z"},
+    {
+        "venue": "test", "category": "Concert", "max_price_paise": 50000,
+        "starts_from": "2030-01-01T12:00:00Z",
+    },
+], ids=["unfiltered", "venue", "category", "price", "date", "combined"])
+def test_search_excludes_cancelled_but_keeps_sold_out_events(search_with_cancellation, params):
+    client, headers = search_with_cancellation
+    response = client.get("/api/events/search", params=params, headers=headers)
+    assert response.status_code == 200
+    items = response.json()
+    assert [item["event_code"] for item in items] == ["sold-out", "later"]
+    assert items[0]["seats_available"] == 0
+
+
+def test_search_returns_empty_when_only_cancelled_events_match(search_with_cancellation):
+    client, headers = search_with_cancellation
+    response = client.get("/api/events/search", params={"name": "Rock Concert"}, headers=headers)
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_search_removes_cancelled_events_before_pagination(search_with_cancellation):
+    client, headers = search_with_cancellation
+    for offset, expected in enumerate([["sold-out"], ["later"], []]):
+        params = {"category": "concert", "limit": 1, "offset": offset}
+        response = client.get("/api/events/search", params=params, headers=headers)
+        assert response.status_code == 200
+        assert [item["event_code"] for item in response.json()] == expected
+
+
 def test_search_without_filters_matches_upcoming_list(event_api, upcoming_events):
     client, headers, _ = event_api
     search = client.get("/api/events/search", headers=headers)
