@@ -131,7 +131,23 @@ before pagination. The filter matches `display_status`, evaluated in this order:
 3. `started` once the event's start time is reached.
 4. `confirmed` for all other bookings. Only these entries have `can_cancel` set to true.
 
+### Cancel a booking
+
+Send `POST /api/bookings/{id}/cancel` with a bearer token and no request body.
+Only the owner can cancel a confirmed booking before the event starts. The
+API restores all tickets and records the UTC cancellation time in one transaction.
+The `200` response includes `seats_restored`, the original ticket count and
+total, the booking and event IDs, the status and cancellation time.
+
+An unknown booking or another user's booking returns `404`. Repeat cancellations,
+started events and cancelled events return `409`. A request specifying a partial
+ticket count returns `422`. The booking remains visible in My Bookings.
+
 ## Future enhancements
+
+**Partial cancellation** would let a user return selected tickets from a
+multi-ticket booking while keeping the remaining tickets confirmed. Only the
+returned seats would become available again.
 
 **Notify Me** would let users subscribe to a sold-out event. When an admin
 adds seats or a customer cancels a booking, subscribers would receive an alert

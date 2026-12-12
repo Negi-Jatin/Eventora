@@ -2,14 +2,14 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AfterValidator, BaseModel, ConfigDict
-from sqlalchemy import case, select
+from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.tokens import require_user
 from app.database import get_session
-from app.events import EventPagination, storage_time
+from app.events import SQLITE_MAX_INTEGER, EventPagination, storage_time
 from app.models import Booking, Event, User
 
 router = APIRouter(prefix="/api/bookings", tags=["bookings"])
@@ -88,3 +88,72 @@ def my_bookings(
         )
         for booking, event, state in rows
     ]
+
+
+class FullCancellation(BaseModel):
+    """Reject partial requests instead of silently cancelling every ticket."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CancellationReceipt(BaseModel):
+    id: UUID
+    event_id: UUID
+    ticket_count: int
+    total_price_paise: int
+    status: Literal["cancelled"] = "cancelled"
+    cancelled_at: StoredTimestamp
+    seats_restored: int
+
+
+@router.post("/{booking_id}/cancel")
+def cancel_booking(
+    booking_id: UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[Session, Depends(get_session)],
+    request: FullCancellation | None = None,
+) -> CancellationReceipt:
+    # Serialize with booking, event cancellation and rescheduling before reading the clock.
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    now = storage_time(datetime.now(timezone.utc))
+    owned = (Booking.id == str(booking_id), Booking.user_id == user.id)
+    cancel = (
+        update(Booking)
+        .where(*owned, Booking.status == "confirmed")
+        .values(status="cancelled", cancelled_at=now)
+        .returning(Booking.event_id, Booking.ticket_count, Booking.total_price_paise)
+    )
+    booking = session.execute(cancel).one_or_none()
+    if booking is None:
+        if session.scalar(select(Booking.id).where(*owned)) is None:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        raise HTTPException(status_code=409, detail="Booking already cancelled.")
+
+    restore = (
+        update(Event)
+        .where(
+            Event.id == booking.event_id,
+            Event.cancelled_at.is_(None),
+            Event.starts_at > now,
+            Event.seats_available <= SQLITE_MAX_INTEGER - booking.ticket_count,
+        )
+        .values(seats_available=Event.seats_available + booking.ticket_count)
+        .returning(Event.id)
+    )
+    if session.execute(restore).one_or_none() is None:
+        session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Event has started, was cancelled, or cannot accept the restored seats.",
+        )
+
+    receipt = CancellationReceipt(
+        id=booking_id,
+        event_id=booking.event_id,
+        ticket_count=booking.ticket_count,
+        total_price_paise=booking.total_price_paise,
+        cancelled_at=now,
+        seats_restored=booking.ticket_count,
+    )
+    session.commit()
+    return receipt
