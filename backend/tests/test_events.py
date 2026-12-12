@@ -1,6 +1,8 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Barrier
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -10,12 +12,12 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import update
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import create_admin, events
 from app.main import create_app
-from app.models import Event
+from app.models import Booking, Event
 
 
 @pytest.fixture
@@ -593,3 +595,138 @@ def test_patch_handles_database_failure_without_saving_changes(
     retry = client.patch(url, json={"name": "Retry succeeded"}, headers=headers)
     assert retry.status_code == 200
     assert retry.json()["name"] == "Retry succeeded"
+
+
+def add_booking(session, event_id, status="confirmed"):
+    booking = Booking(
+        user_id=1, event_id=event_id, ticket_count=2, total_price_paise=99900,
+        status=status, cancelled_at=datetime(2030, 1, 1, 11) if status == "cancelled" else None,
+    )
+    session.add(booking)
+    session.commit()
+    return booking.id
+
+
+def test_delete_requires_admin_and_existing_uuid(event_api, editable_events):
+    client, headers, _ = event_api
+    url = f"/api/events/{editable_events['later']}"
+    expired = jwt.encode({"sub": "1", "exp": 1}, client.app.state.jwt_secret, algorithm="HS256")
+    assert client.delete(url).status_code == 401
+    for token in ("invalid", expired):
+        assert client.delete(url, headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    credentials = {"email": "sam@example.com", "password": "a-long-test-password"}
+    assert client.post("/api/auth/register", json=credentials).status_code == 201
+    token = client.post("/api/auth/login", json=credentials).json()["access_token"]
+    assert client.delete(url, headers={"Authorization": f"Bearer {token}"}).status_code == 403
+    assert client.delete("/api/events/bad-id", headers=headers).status_code == 422
+    assert client.delete(f"/api/events/{uuid4()}", headers=headers).status_code == 404
+
+
+def test_delete_blocks_past_and_exact_start(event_api, editable_events):
+    client, headers, _ = event_api
+    for code in ("past", "now"):
+        event_id = editable_events[code]
+        assert client.delete(f"/api/events/{event_id}", headers=headers).status_code == 409
+        with client.app.state.session_factory() as session:
+            assert session.get(Event, event_id).cancelled_at is None
+
+
+@pytest.mark.parametrize("history", [None, "confirmed", "cancelled"])
+def test_delete_preserves_history_and_hides_event(event_api, editable_events, event_details, history):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    url = f"/api/events/{event_id}"
+    if history:
+        with client.app.state.session_factory() as session:
+            booking_id = add_booking(session, event_id, history)
+    response = client.delete(url, headers=headers)
+    assert response.status_code == 204
+    assert response.content == b""
+    for path in ("/api/events", "/api/events/search?name=later"):
+        result = client.get(path, headers=headers)
+        assert result.status_code == 200
+        assert all(item["id"] != event_id for item in result.json())
+    assert client.delete(url, headers=headers).status_code == (409 if history else 404)
+    with client.app.state.session_factory() as session:
+        event = session.get(Event, event_id)
+        if history:
+            assert event.cancelled_at == datetime(2030, 1, 1, 12)
+            assert event.seats_available == 2
+            booking = session.get(Booking, booking_id)
+            assert (booking.status, booking.ticket_count, booking.total_price_paise) == (history, 2, 99900)
+        else:
+            assert event is None
+    replacement = client.post("/api/events", headers=headers, json={
+        **event_details, "event_code": "later", "starts_at": "2031-01-01T19:00:00+09:00",
+    })
+    assert replacement.status_code == (409 if history else 201)
+    if not history:
+        assert replacement.json()["id"] != event_id
+
+
+@pytest.mark.parametrize("booked", [False, True])
+def test_concurrent_deletes_only_succeed_once(event_api, editable_events, booked):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    if booked:
+        with client.app.state.session_factory() as session:
+            add_booking(session, event_id)
+    start = Barrier(2, timeout=10)
+
+    def delete():
+        start.wait()
+        return client.delete(f"/api/events/{event_id}", headers=headers).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(delete) for _ in range(2)]
+        assert sorted(request.result() for request in requests) == [204, 409 if booked else 404]
+
+
+def test_delete_racing_booking_never_orphans_history(event_api, editable_events):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    start = Barrier(2, timeout=10)
+
+    def book():
+        with client.app.state.session_factory() as session:
+            start.wait()
+            try:
+                return add_booking(session, event_id)
+            except IntegrityError as error:
+                assert error.orig.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
+                return None
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        booking = pool.submit(book)
+        start.wait()
+        assert client.delete(f"/api/events/{event_id}", headers=headers).status_code == 204
+        booking_id = booking.result()
+    with client.app.state.session_factory() as session:
+        event = session.get(Event, event_id)
+        if booking_id:
+            assert event.cancelled_at is not None
+            assert session.get(Booking, booking_id).event_id == event_id
+        else:
+            assert event is None
+
+
+@pytest.mark.parametrize("booked", [False, True])
+def test_delete_rolls_back_on_commit_failure(event_api, editable_events, monkeypatch, booked):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    if booked:
+        with client.app.state.session_factory() as session:
+            add_booking(session, event_id)
+
+    def fail_commit(session):
+        session.flush()
+        raise OperationalError("DELETE ...", {}, sqlite3.OperationalError("database is locked"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "commit", fail_commit)
+        response = client.delete(f"/api/events/{event_id}", headers=headers)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database is temporarily unavailable."}
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, event_id).cancelled_at is None
+    assert client.delete(f"/api/events/{event_id}", headers=headers).status_code == 204
