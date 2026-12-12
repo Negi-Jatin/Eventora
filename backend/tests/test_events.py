@@ -429,6 +429,52 @@ def test_patch_rechecks_cancellation_at_write_time(event_api, editable_events, m
         assert saved.cancelled_at == cancelled_at
 
 
+@pytest.fixture
+def replacement(event_details):
+    event_details.pop("seats_available")
+    return {**event_details, "starts_at": "2030-01-02T19:00:00+09:00", "ticket_price_paise": 0}
+
+
+def test_put_replaces_event_details_and_keeps_inventory(event_api, editable_events, replacement):
+    client, admin, _ = event_api
+    event_id = editable_events["sold-out"]
+    response = client.put(f"/api/events/{event_id}", headers=admin, json=replacement)
+    assert response.status_code == 200
+    assert response.json() == {
+        **replacement, "id": event_id, "seats_available": 0, "starts_at": "2030-01-02T10:00:00Z",
+    }
+    assert response.json() in client.get("/api/events", headers=admin).json()
+
+
+def test_put_requires_all_editable_fields_only(event_api, editable_events, replacement):
+    client, admin, _ = event_api
+    url = f"/api/events/{editable_events['later']}"
+    before = client.get("/api/events", headers=admin).json()
+    for key in replacement:
+        incomplete = replacement.copy()
+        del incomplete[key]
+        assert client.put(url, headers=admin, json=incomplete).status_code == 422
+    for invalid in ({"seats_available": 10}, {"cancelled_at": None}, {"id": str(uuid4())},
+                    {"time_zone": "America/New_York"}, {"ticket_price_paise": -1}):
+        assert client.put(url, headers=admin, json={**replacement, **invalid}).status_code == 422
+    duplicate = {**replacement, "event_code": "sold-out"}
+    assert client.put(url, headers=admin, json=duplicate).status_code == 409
+    assert client.get("/api/events", headers=admin).json() == before
+
+
+def test_put_requires_admin_and_active_event(event_api, editable_events, replacement, buyer):
+    client, admin, _ = event_api
+    url = f"/api/events/{editable_events['later']}"
+    assert client.put(url, json=replacement).status_code == 401
+    assert client.put(url, headers=buyer[1], json=replacement).status_code == 403
+    with client.app.state.session_factory() as session:
+        session.get(Event, editable_events["later"]).cancelled_at = datetime(2030, 1, 1, 11)
+        session.commit()
+    assert client.put(url, headers=admin, json=replacement).status_code == 409
+    for event_id, status in [(editable_events["now"], 409), (uuid4(), 404), ("bad", 422)]:
+        assert client.put(f"/api/events/{event_id}", headers=admin, json=replacement).status_code == status
+
+
 def test_patch_changes_only_sent_fields(event_api, editable_events):
     client, headers, _ = event_api
     event_id = editable_events["sold-out"]
