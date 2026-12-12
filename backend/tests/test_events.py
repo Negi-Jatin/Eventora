@@ -442,6 +442,7 @@ def test_put_replaces_event_details_and_keeps_inventory(event_api, editable_even
     assert response.status_code == 200
     assert response.json() == {
         **replacement, "id": event_id, "seats_available": 0, "starts_at": "2030-01-02T10:00:00Z",
+        "description": None, "poster_url": None,
     }
     assert response.json() in client.get("/api/events", headers=admin).json()
 
