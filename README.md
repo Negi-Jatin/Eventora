@@ -96,6 +96,8 @@ Signed-in users and admins can send `{"tickets": 3}` to
 booking and returns `201` with a booking UUID, event ID, ticket count, total
 in paise, status and UTC booking time. The server uses the signed-in account
 and the event price at reservation time. Later price edits leave this total intact.
+If a price edit commits first, the booking uses the new price. If the booking
+reserves seats first, it uses the previous price and the edit waits.
 
 The database checks availability and deducts seats in one conditional update.
 The deduction and booking insert commit together. A missing event returns
