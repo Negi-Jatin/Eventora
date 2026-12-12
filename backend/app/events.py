@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import (
-    AwareDatetime, BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator,
+    AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator,
 )
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -18,13 +18,16 @@ from sqlalchemy.orm import Session
 from app.auth.tokens import require_admin, require_user
 from app.database import get_session
 from app.models import Booking, Event, User
+from app.posters import remove_file
 
 router = APIRouter(prefix="/api/events", tags=["events"])
+public_router = APIRouter(prefix="/api/public/events", tags=["public events"])
 logger = getLogger(__name__)
 SQLITE_MAX_INTEGER = 2**63 - 1
 EventCode = Annotated[str, Field(min_length=1, max_length=64)]
 EventLabel = Annotated[str, Field(min_length=1, max_length=200)]
 EventCategory = Annotated[str, Field(min_length=1, max_length=80)]
+Description = Annotated[str, Field(max_length=3000), AfterValidator(lambda text: text or None)]
 VenueTimeZone = Annotated[str, Field(min_length=1, max_length=100)]
 TicketPrice = Annotated[int, Field(strict=True, ge=0, le=SQLITE_MAX_INTEGER)]
 
@@ -56,6 +59,7 @@ def storage_time(value: datetime) -> datetime:
 
 
 class EventDetails(BaseModel):
+    description: Description | None = None
     event_code: EventCode
     name: EventLabel
     venue: EventLabel
@@ -93,6 +97,7 @@ class EventPatch(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     event_code: EventCode | None = None
+    description: Description | None = None
     name: EventLabel | None = None
     venue: EventLabel | None = None
     category: EventCategory | None = None
@@ -102,8 +107,8 @@ class EventPatch(BaseModel):
 
     @field_validator("*", mode="before")
     @classmethod
-    def reject_null(cls, value: object) -> object:
-        if value is None:
+    def reject_null(cls, value: object, info: ValidationInfo) -> object:
+        if value is None and info.field_name != "description":
             raise ValueError("Omit this field to keep its current value.")
         return value
 
@@ -129,6 +134,7 @@ class EventResponse(EventDetails):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    poster_url: str | None
     seats_available: int
 
     @field_validator("starts_at")
@@ -204,6 +210,7 @@ def fetch_event_page(
         ) from error
 
 
+@public_router.get("", response_model=list[EventResponse])
 @router.get("", response_model=list[EventResponse], dependencies=[Depends(require_user)])
 def list_upcoming_events(
     pagination: Annotated[EventPagination, Query()],
@@ -212,6 +219,7 @@ def list_upcoming_events(
     return fetch_event_page(session, upcoming_events_query(), pagination)
 
 
+@public_router.get("/search", response_model=list[EventResponse])
 @router.get("/search", response_model=list[EventResponse], dependencies=[Depends(require_user)])
 def search_events(
     filters: Annotated[EventSearch, Query()],
@@ -237,6 +245,14 @@ def search_events(
     if filters.max_price_paise is not None:
         query = query.where(Event.ticket_price_paise <= filters.max_price_paise)
     return fetch_event_page(session, query, filters)
+
+
+@public_router.get("/{event_id}", response_model=EventResponse)
+def public_event(event_id: UUID, session: Annotated[Session, Depends(get_session)]) -> Event:
+    event = session.scalar(upcoming_events_query().where(Event.id == str(event_id)))
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found.")
+    return event
 
 
 @contextmanager
@@ -295,7 +311,7 @@ def apply_event_update(event_id: UUID, details: EventReplacement | EventPatch, s
             status_code=status.HTTP_409_CONFLICT, detail="Started events cannot be edited."
         )
 
-    changes = details.model_dump(exclude_unset=True)
+    changes = details.model_dump(exclude_unset=isinstance(details, EventPatch))
     if details.starts_at is not None:
         zone = venue_timezone(details.time_zone or event.time_zone)
         try:
@@ -460,7 +476,8 @@ def delete_event(event_id: UUID, session: Annotated[Session, Depends(get_session
         )
 
     history = select(Booking.id).where(Booking.event_id == event.id)
-    if session.scalar(select(history.exists())):
+    has_history = session.scalar(select(history.exists()))
+    if has_history:
         event.cancelled_at = now
     else:
         session.delete(event)
@@ -473,3 +490,5 @@ def delete_event(event_id: UUID, session: Annotated[Session, Depends(get_session
                 status_code=status.HTTP_409_CONFLICT, detail="Event has related records."
             ) from error
         raise
+    if not has_history:
+        remove_file(event.poster_url)

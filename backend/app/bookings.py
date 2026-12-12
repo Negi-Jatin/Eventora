@@ -32,6 +32,7 @@ class BookedEvent(BaseModel):
 
     id: UUID
     event_code: str
+    poster_url: str | None
     name: str
     venue: str
     category: str

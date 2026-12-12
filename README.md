@@ -155,6 +155,35 @@ An unknown booking or another user's booking returns `404`. Repeat cancellations
 started events and cancelled events return `409`. A request specifying a partial
 ticket count returns `422`. The booking remains visible in My Bookings.
 
+## Guest browsing and event posters
+
+Guests can use `GET /api/public/events`, `GET /api/public/events/search` and
+`GET /api/public/events/{id}` without signing in. List and search share the
+protected endpoints' filters and pagination. Sold-out events stay visible.
+Past, cancelled and missing events return `404` on the public detail route.
+Booking still requires a bearer token. After login, refresh the event details
+before confirming the ticket count and price.
+
+Event creation and replacement accept an optional plain-text `description`
+of up to 3,000 characters. PUT clears an omitted description. PATCH keeps it
+when omitted and clears it on null or blank input. Render descriptions as text.
+
+Admins can upload or replace a poster with `POST /api/events/{id}/poster`
+using the multipart field `poster`. An upload failure leaves the event saved
+so the admin can retry. Use `DELETE /api/events/{id}/poster` to remove it.
+Both operations require an active upcoming event.
+
+Upload a still JPEG, PNG or WebP up to 5 MiB, 20 megapixels and 8,192 pixels
+per side. A 900 × 1200 portrait works well. The backend stores a WebP up to
+1200 × 1600 with the original aspect ratio. Resolve `poster_url` against the
+API origin and show a fallback if it is null or the image cannot be loaded.
+The URL is public. Event cancellation keeps the image for My Bookings.
+Replacement and permanent deletion trigger cleanup after the database commit.
+
+Files default to `backend/uploads/events/`. Set `EVENT_POSTER_DIR` to a
+persistent, writable directory when deploying. Back up that directory with
+the SQLite database.
+
 ## Future enhancements
 
 **Partial cancellation** would let a user return selected tickets from a

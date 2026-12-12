@@ -10,4 +10,5 @@ htmlcov/
 *.sqlite3-wal
 .env
 node_modules/
+backend/uploads/
 dist/

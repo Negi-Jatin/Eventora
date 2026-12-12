@@ -135,6 +135,7 @@ def test_upload_validations(catalog, buyer):
 def test_poster_rollback_and_storage_failure(catalog, monkeypatch):
     client, admin, url, _, folder = catalog
     original = upload(client, admin, url).json()["poster_url"]
+    assert upload(client, admin, url, data=b"corrupt").status_code == 422
 
     def fail(*args, **kwargs):
         raise OperationalError("UPDATE", {}, sqlite3.OperationalError("locked"))
@@ -149,6 +150,22 @@ def test_poster_rollback_and_storage_failure(catalog, monkeypatch):
         assert upload(client, admin, url).status_code == 503
     assert client.get(original).status_code == 200
     assert client.get(PUBLIC).json()[0]["poster_url"] == original
+    next(folder.iterdir()).unlink()
+    assert client.get(original).status_code == 404
+
+
+def test_guest_database_outage_returns_safe_error(catalog, monkeypatch):
+    client, _, url, _, _ = catalog
+
+    def unavailable(*args, **kwargs):
+        raise OperationalError("SELECT", {}, sqlite3.OperationalError("private details"))
+
+    monkeypatch.setattr(Session, "scalars", unavailable)
+    monkeypatch.setattr(Session, "scalar", unavailable)
+    for path in (PUBLIC, PUBLIC + "/search", PUBLIC + "/" + url.split("/")[-1]):
+        response = client.get(path)
+        assert response.status_code == 503
+        assert "private details" not in response.text
 
 
 @pytest.mark.parametrize("action", ["upload", "delete", "patch", "cancel"])
