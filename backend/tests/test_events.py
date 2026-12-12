@@ -80,6 +80,17 @@ def test_admin_creates_event_with_random_id_and_utc_start(event_api, event_detai
     assert saved[1] == 49950
 
 
+def test_new_event_has_no_cancellation_timestamp(event_api, event_details):
+    client, headers, database = event_api
+    response = client.post("/api/events", json=event_details, headers=headers)
+    assert response.status_code == 201
+    with sqlite3.connect(database) as connection:
+        row = connection.execute(
+            "SELECT cancelled_at FROM events WHERE id = ?", (response.json()["id"],)
+        ).fetchone()
+    assert row == (None,)
+
+
 def test_create_event_requires_admin(event_api, event_details):
     client, _, _ = event_api
     assert client.post("/api/events", json=event_details).status_code == 401
@@ -112,8 +123,10 @@ def test_duplicate_event_code_is_rejected(event_api, event_details):
     ("seats_available", 0),
     ("seats_available", -5),
     ("seats_available", 1.5),
+    ("cancelled_at", "2026-12-01T10:00:00Z"),
 ], ids=["past", "missing-offset", "unknown-zone", "offset-mismatch",
-        "negative-price", "fractional-price", "zero-seats", "negative-seats", "fractional-seats"])
+        "negative-price", "fractional-price", "zero-seats", "negative-seats", "fractional-seats",
+        "client-cancellation"])
 def test_invalid_event_fields_are_rejected(event_api, event_details, field, value):
     client, headers, database = event_api
     response = client.post("/api/events", json={**event_details, field: value}, headers=headers)
