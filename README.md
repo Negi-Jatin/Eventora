@@ -72,7 +72,9 @@ this edit operation.
 A new `starts_at` must be in the future, and its offset must match the venue
 time zone. Editing just `time_zone` keeps the same UTC start time. An event
 that has already started returns `409`, including when the requested edit
-tries to reschedule it. If the database cannot complete the edit, the API
+tries to reschedule it. Cancelled events also return `409`, even if cancellation
+commits between the initial read and the update. Sending `cancelled_at` in a
+PATCH request returns `422`. If the database cannot complete the edit, the API
 returns `503`.
 
 ## My AI Usage

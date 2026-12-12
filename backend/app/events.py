@@ -272,6 +272,10 @@ def update_event(
     event = session.get(Event, str(event_id))
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
+    if event.cancelled_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Cancelled events cannot be edited."
+        )
     if event.starts_at <= storage_time(datetime.now(timezone.utc)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Started events cannot be edited."
@@ -290,7 +294,9 @@ def update_event(
             ) from error
 
     query = update(Event).where(
-        Event.id == event.id, Event.starts_at > storage_time(datetime.now(timezone.utc))
+        Event.id == event.id,
+        Event.cancelled_at.is_(None),
+        Event.starts_at > storage_time(datetime.now(timezone.utc)),
     )
     if "starts_at" in changes or "time_zone" in changes:
         # Reject a concurrent schedule edit so the validated start and zone stay consistent.
