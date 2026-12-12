@@ -20,6 +20,19 @@ from app.models import Event
 PUBLIC = "/api/public/events"
 
 
+def test_booking_requires_confirmation_of_changed_price(catalog, buyer):
+    client, admin, url, _ = catalog
+    assert client.patch(url, headers=admin, json={"ticket_price_paise":700}).status_code == 200
+    body = {"tickets":1, "expected_price_paise":500}
+    assert client.post(url + "/book", headers=buyer[1], json=body).status_code == 409
+    assert client.get(PUBLIC).json()[0]["seats_available"] == 1
+    assert client.get("/api/bookings/me", headers=buyer[1]).json() == []
+    body["expected_price_paise"] = 700
+    receipt = client.post(url + "/book", headers=buyer[1], json=body)
+    assert receipt.status_code == 201
+    assert receipt.json()["total_price_paise"] == 700
+
+
 def test_combined_search_and_metadata(catalog):
     client, admin, url, details = catalog
     for code, category, price in [("B", "music", 0), ("C", "Art", 200)]:

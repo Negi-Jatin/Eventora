@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, money, eventDate } from './catalog'
+import { seats } from './details'
 import Icon from './Icon'
 
-export function Dialog({ title, close, children }) {
+export function Dialog({ title, close, children, booking, locked }) {
   const ref = useRef(null)
   useEffect(() => {
     const dialog = ref.current
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} aria-label={title} onCancel={close}>
+  return <dialog ref={ref} className={booking ? 'booking' : ''} aria-label={title}
+    onCancel={e => locked ? e.preventDefault() : close()}>
     <div className="flex items-start justify-between gap-4">
       <h2>{title}</h2>
-      <button onClick={close} aria-label="Close"><Icon name="close" size={24} /></button>
+      <button disabled={locked} onClick={close} aria-label="Close"><Icon name="close" size={24} /></button>
     </div>
     {children}
   </dialog>
@@ -32,15 +34,23 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
+  const [reload, setReload] = useState(0)
+  const [notice, setNotice] = useState('')
   const id = event?.id
   useEffect(() => {
-    if (!['book','details','history'].includes(page)) return
+    if (!['book','history'].includes(page)) return
     const controller = new AbortController()
     setReady(false)
     const path = page === 'history' ? 'bookings/me' : 'public/events/' + id
     api(path, {token, signal: controller.signal}).then(data => {
       if (page === 'history') setHistory(data)
-      else setEvent(data)
+      else {
+        if (data.ticket_price_paise !== event.ticket_price_paise) {
+          setNotice('Price changed. Review the new total before confirming.')
+        }
+        setEvent(data)
+        setQuantity(n => Math.min(n, data.seats_available))
+      }
       setReady(true)
     }).catch(err => {
       if (controller.signal.aborted) return
@@ -48,10 +58,10 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
         authenticate(null)
         setPage('login')
       }
-      setError(err.message)
+      setError(err.status === 404 ? 'This event is no longer available.' : err.message)
     })
     return () => controller.abort()
-  }, [page, id, token])
+  }, [page, id, token, reload])
 
   function navigate(next) {
     setReady(false)
@@ -66,7 +76,7 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
     setError('')
     try {
       if (page === 'book') {
-        const result = await api('events/' + id + '/book', {token, body:{tickets:Number(quantity)}})
+        const result = await api('events/' + id + '/book', {token, body:{tickets:quantity, expected_price_paise:event.ticket_price_paise}})
         setReceipt(result)
         navigate('success')
         refresh()
@@ -83,9 +93,12 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
         authenticate(null)
         navigate('login')
       }
-      if (page === 'book' && err.status === 409) {
+      if (page === 'book' && [409,404].includes(err.status)) {
         setReady(false)
+        setReload(n => n + 1)
         refresh()
+        setNotice(err.message)
+        return
       }
       setError(err.message)
     } finally {
@@ -93,7 +106,8 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
     }
   }
 
-  return <Dialog title={titles[page] || event.name} close={close}>
+  const total = page === 'book' && money(event.ticket_price_paise * quantity)
+  return <Dialog title={titles[page]} booking={page === 'book'} locked={busy} close={close}>
     {error && <p role="alert">{error}</p>}
     {['login','register'].includes(page) && <form onSubmit={submit}>
       {event && <p>Continue to {event.name}</p>}
@@ -105,21 +119,32 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
         {page === 'login' ? 'New to Eventora? Create account' : 'Already registered? Sign in'}
       </button>
     </form>}
-    {['details','book'].includes(page) && <form onSubmit={submit}>
-      {page === 'book' && <h3>{event.name}</h3>}
-      <p>{eventDate(event, true)}<br />{event.venue}</p>
-      {page === 'details' && <p className="whitespace-pre-line">{event.description}</p>}
-      <p>{money(event.ticket_price_paise)} · {event.seats_available} seats available</p>
-      {page === 'details' ?
-        <button type="button" className="primary" disabled={!ready || !event.seats_available}
-          onClick={() => navigate(token ? 'book' : 'login')}>{event.seats_available ? 'Book tickets' : 'Sold out'}</button>
-        : <>
-          <label>Tickets<input type="number" min="1" max={event.seats_available} value={quantity}
-            onChange={e => setQuantity(e.target.value)} required /></label>
-          <button className="primary" disabled={busy || !ready || !event.seats_available}>
-            {busy ? 'Booking…' : 'Confirm booking · ' + money(event.ticket_price_paise * quantity)}
-          </button>
-        </>}
+    {page === 'book' && !ready && !error && <p role="status">Checking availability…</p>}
+    {page === 'book' && !ready && error && <button className="primary mt-4"
+      onClick={() => { setError(''); setReload(n => n + 1) }}>Retry</button>}
+    {page === 'book' && ready && <form onSubmit={submit}>
+      <div className="booking-info">
+        <h3>{event.name}</h3>
+        <p><Icon name="calendar" />{eventDate(event, true)}</p>
+        <p><Icon name="pin" />{event.venue}</p>
+        <strong>{seats(event.seats_available)}</strong>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      <div className="ticket-stepper">
+        <strong>Tickets</strong>
+        <button type="button" disabled={busy || quantity <= 1} aria-label="Remove ticket"
+          onClick={() => setQuantity(quantity - 1)}>−</button>
+        <output aria-label="Tickets">{quantity}</output>
+        <button type="button" disabled={busy || quantity >= event.seats_available} aria-label="Add ticket"
+          onClick={() => setQuantity(quantity + 1)}>+</button>
+      </div>
+      <div className="booking-price">
+        <span>{money(event.ticket_price_paise)} × {quantity}</span><span>{total}</span>
+      </div>
+      <div className="booking-total"><strong>Total</strong><strong aria-live="polite">{total}</strong></div>
+      <button className="primary mint" disabled={busy || !quantity}>
+        {busy ? 'Booking…' : quantity ? 'Confirm booking' : 'Sold out'}
+      </button>
     </form>}
     {page === 'success' && <div className="grid gap-3 mt-5">
       <h3>{event.name}</h3><p>{receipt.ticket_count} tickets · {money(receipt.total_price_paise)}</p>

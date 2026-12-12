@@ -432,6 +432,7 @@ def add_seats(
 class TicketRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tickets: int = Field(strict=True, ge=1, le=SQLITE_MAX_INTEGER)
+    expected_price_paise: int | None = Field(default=None, strict=True, ge=0, le=SQLITE_MAX_INTEGER)
 
 
 class BookingReceipt(BaseModel):
@@ -469,6 +470,9 @@ def book_tickets(
         check_inventory_event(session, event_id, now)
         raise HTTPException(status_code=409, detail="Not enough seats available.")
 
+    if request.expected_price_paise is not None and request.expected_price_paise != price:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Price changed. Review the new total before confirming.")
     total = price * request.tickets
     if total > SQLITE_MAX_INTEGER:
         raise HTTPException(status_code=422, detail="Booking total exceeds the supported amount.")
