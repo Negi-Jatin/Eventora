@@ -19,6 +19,12 @@ export function Artwork({ event, banner = false }) {
   const index = prints.indexOf(event.event_code)
   if (index !== -1) return <div className={'artwork print print-' + index} />
   if (banner || event.event_code === 'DEMO-ECHOES') return <div className="artwork echoes" />
+  if (event.event_code.startsWith('DEMO-')) {
+    const hue = [...event.event_code].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) * 37
+    return <div className="artwork type-poster" aria-hidden="true" style={{'--hue':hue}}>
+      <Icon name={event.category} size={42} /><strong>{event.name}</strong><span>{event.venue}</span>
+    </div>
+  }
   return <div className={'artwork fallback ' + event.category.toLowerCase().replace(/[^a-z]/g, '')}>
     <Icon name={event.category} size={58} />{event.category}
   </div>
@@ -194,9 +200,32 @@ function App() {
           </div>
         </article>
       )}</div>}
-      {visible.length > count && <button className="control mx-auto mt-10" onClick={() => setCount(count + 12)}>Load more</button>}
+      {!error && visible.length > 12 && <div className="pagination">
+        <p role="status">Showing {Math.min(count, visible.length)} of {visible.length} events</p>
+        {visible.length > count && <button className="control" onClick={() => setCount(count + 12)}>Load more</button>}
+      </div>}
     </main>
-    <footer className="wrap">© {new Date().getFullYear()} Eventora</footer>
+    <footer><div className="wrap">
+      <div className="footer-links">
+        <div><a className="brand" href="/"><span>E</span>Eventora</a>
+          <p>Find your next live experience.</p></div>
+        <div><strong>Explore</strong>
+          <div className="footer-categories">{categories.map(category =>
+            <button key={category} onClick={() => {
+              update({category}, true)
+              window.scrollTo(0, 0)
+            }}>{category}</button>)}</div>
+        </div>
+        <div><strong>Account</strong>
+          <button onClick={() => setModal({page:token ? 'history' : 'login'})}>
+            {token ? 'My bookings' : 'Sign in'}
+          </button>
+        </div>
+      </div>
+      <div className="footer-base">© {new Date().getFullYear()} Eventora
+        <button onClick={() => window.scrollTo(0, 0)}>Back to top ↑</button>
+      </div>
+    </div></footer>
     {modal?.page === 'filters' ? <Filters filters={filters} update={update} close={close} />
       : modal && <EventFlow initial={modal} token={token} authenticate={authenticate} refresh={refresh} close={close} />}
   </>
