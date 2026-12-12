@@ -1,0 +1,30 @@
+.profile { position:relative; }
+.account-trigger, .profile-panel > * { display:flex; align-items:center; gap:9px; }
+.avatar { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:50%; background:#c2f8d9; color:#064d33; font-size:18px; font-weight:800; }
+.profile-panel { position:absolute; top:calc(100% + 12px); right:0; background:white; border:1px solid #e2ebe7; border-radius:16px; width:min(285px,92vw); box-shadow:0 8px 35px #09241f24; padding:10px; font-size:15px; white-space:normal; }
+.profile-panel > * { padding:11px; gap:12px; width:100%; text-align:left; border-radius:9px; }
+.profile-panel > div { border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:6px; border-radius:0; overflow-wrap:anywhere; }
+.profile-panel button:hover { background:#eafbf2; }
+dialog.auth-dialog { padding:36px 30px 28px; width:min(440px,92%); max-height:94dvh; }
+.auth-dialog .brand { justify-content:center; margin:0 auto 22px; }
+.auth-dialog h2, .auth-dialog p { text-align:center; }
+.auth-dialog .continue { margin-top:8px; color:#52615e; }
+.auth-dialog > div:first-child button { position:absolute; right:16px; top:16px; color:#596260; }
+.auth-dialog form { font-size:15px; }
+.auth-dialog input { font-size:16px; }
+.auth-dialog input:focus { outline:2px solid var(--green); outline-offset:1px; }
+.auth-dialog input[aria-invalid=true] { outline:1px solid #a62a2a; }
+.auth-dialog small { display:block; font-size:13px; color:#586560; margin-top:6px; }
+.auth-dialog [role=alert] { color:#a62a2a; text-align:left; margin-top:5px; }
+.auth-dialog .password-field { display:flex; align-items:center; position:relative; margin-top:6px; }
+.auth-dialog .password-field input:not([type=checkbox]) { padding-right:48px; margin:0; }
+.password-field button { position:absolute; right:0; padding:12px; }
+.auth-dialog .mint { margin:2px 0 0; padding:14px; }
+.auth-dialog p button { color:var(--green); font-weight:800; }
+@media(max-width:600px) {
+  dialog.auth-dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; padding:12px 22px calc(22px + env(safe-area-inset-bottom)); }
+  .auth-dialog::before { content:''; display:block; width:44px; height:5px; background:var(--line); margin:0 auto 18px; border-radius:5px; }
+  .auth-dialog h2 { font-size:25px; }
+  .auth-dialog .brand { margin-bottom:14px; }
+  .auth-dialog form { gap:14px; margin-top:18px; }
+}

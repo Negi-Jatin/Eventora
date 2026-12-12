@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, money, eventDate } from './catalog'
 import { seats } from './details'
+import { AuthForm } from './Account'
 import Icon from './Icon'
 
-export function Dialog({ title, close, children, booking, locked }) {
+export function Dialog({ title, close, children, booking, auth, locked }) {
   const ref = useRef(null)
   useEffect(() => {
     const dialog = ref.current
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} className={booking ? 'booking' : ''} aria-label={title}
+  return <dialog ref={ref} className={auth ? 'auth-dialog' : booking ? 'booking' : ''} aria-label={title}
     onCancel={e => locked ? e.preventDefault() : close()}>
     <div className="flex items-start justify-between gap-4">
-      <h2>{title}</h2>
+      {!auth && <h2>{title}</h2>}
       <button disabled={locked} onClick={close} aria-label="Close"><Icon name="close" size={24} /></button>
     </div>
     {children}
@@ -37,12 +38,26 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
   const [reload, setReload] = useState(0)
   const [notice, setNotice] = useState('')
   const id = event?.id
+  const auth = page === 'login' || page === 'register'
+  const [resume, setResume] = useState(initial.event ? 'book' : null)
   useEffect(() => {
+    if (page === 'success' && !token) {
+      close()
+      return
+    }
     if (!['book','history'].includes(page)) return
+    if (!token) {
+      setHistory([])
+      setResume(page)
+      navigate('login')
+      setError('Your session expired. Please sign in again.')
+      return
+    }
     const controller = new AbortController()
     setReady(false)
     const path = page === 'history' ? 'bookings/me' : 'public/events/' + id
     api(path, {token, signal: controller.signal}).then(data => {
+      if (controller.signal.aborted) return
       if (page === 'history') setHistory(data)
       else {
         if (data.ticket_price_paise !== event.ticket_price_paise) {
@@ -55,8 +70,12 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.status === 401) {
+        setHistory([])
+        setResume(page)
         authenticate(null)
-        setPage('login')
+        navigate('login')
+        setError('Your session expired. Please sign in again.')
+        return
       }
       setError(err.status === 404 ? 'This event is no longer available.' : err.message)
     })
@@ -69,9 +88,9 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
     setPage(next)
   }
 
-  async function submit(e) {
-    e.preventDefault()
+  async function submit(body) {
     if (busy) return
+    let registered = false
     setBusy(true)
     setError('')
     try {
@@ -81,15 +100,23 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
         navigate('success')
         refresh()
       } else {
-        const body = Object.fromEntries(new FormData(e.currentTarget))
-        if (page === 'register') await api('auth/register', {body})
+        if (page === 'register') {
+          await api('auth/register', {body})
+          registered = true
+        }
         const result = await api('auth/login', {body})
-        authenticate(result.access_token)
-        if (id) navigate('book')
+        authenticate(result.access_token, body.email)
+        if (resume) navigate(resume)
         else close()
       }
     } catch (err) {
+      if (registered) {
+        navigate('login')
+        setError('Account created. Please sign in to continue.')
+        return
+      }
       if (page === 'book' && err.status === 401) {
+        setResume('book')
         authenticate(null)
         navigate('login')
       }
@@ -100,29 +127,21 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
         setNotice(err.message)
         return
       }
-      setError(err.message)
+      setError(err.status ? err.message : 'Couldn’t connect to Eventora. Please try again.')
     } finally {
       setBusy(false)
     }
   }
 
   const total = page === 'book' && money(event.ticket_price_paise * quantity)
-  return <Dialog title={titles[page]} booking={page === 'book'} locked={busy} close={close}>
-    {error && <p role="alert">{error}</p>}
-    {['login','register'].includes(page) && <form onSubmit={submit}>
-      {event && <p>Continue to {event.name}</p>}
-      <label>Email<input name="email" type="email" autoComplete="email" required /></label>
-      <label>Password<input name="password" type="password" minLength={8} maxLength={128}
-        autoComplete={page === 'register' ? 'new-password' : 'current-password'} required /></label>
-      <button disabled={busy} className="primary">{busy ? 'Please wait…' : titles[page]}</button>
-      <button type="button" disabled={busy} onClick={() => navigate(page === 'login' ? 'register' : 'login')}>
-        {page === 'login' ? 'New to Eventora? Create account' : 'Already registered? Sign in'}
-      </button>
-    </form>}
+  return <Dialog title={titles[page]} auth={auth} booking={page === 'book'} locked={busy} close={close}>
+    {auth ? <AuthForm register={page === 'register'} event={resume === 'book' ? event : null}
+      busy={busy} navigate={navigate} submit={submit} error={error} clearError={() => setError('')} />
+      : error && <p role="alert">{error}</p>}
     {page === 'book' && !ready && !error && <p role="status">Checking availability…</p>}
     {page === 'book' && !ready && error && <button className="primary mt-4"
       onClick={() => { setError(''); setReload(n => n + 1) }}>Retry</button>}
-    {page === 'book' && ready && <form onSubmit={submit}>
+    {page === 'book' && ready && <form onSubmit={e => { e.preventDefault(); submit() }}>
       <div className="booking-info">
         <h3>{event.name}</h3>
         <p><Icon name="calendar" />{eventDate(event, true)}</p>

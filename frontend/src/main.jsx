@@ -5,6 +5,8 @@ import './style.css'
 import { api, eventDate, money, pageSize, searchParams } from './catalog'
 import { Artwork } from './Artwork'
 import EventDetails from './EventDetails'
+import { Account } from './Account'
+import { expiresAt } from './auth'
 import Icon from './Icon'
 import { Dialog, EventFlow } from './dialogs'
 
@@ -104,11 +106,22 @@ function App() {
     load(filters)
   }
   const close = () => setModal(null)
-  function authenticate(value) {
-    if (value) sessionStorage.setItem('eventora', value)
-    else sessionStorage.removeItem('eventora')
+  function authenticate(value, email) {
+    if (value) {
+      sessionStorage.setItem('eventora', value)
+      sessionStorage.setItem('eventora-email', email.toLowerCase())
+    } else {
+      sessionStorage.removeItem('eventora')
+      sessionStorage.removeItem('eventora-email')
+    }
     setToken(value)
   }
+  useEffect(() => {
+    if (!token) return
+    const remaining = expiresAt(token) - Date.now()
+    const timer = setTimeout(() => authenticate(null), Math.max(0, remaining))
+    return () => clearTimeout(timer)
+  }, [token])
   useEffect(() => {
     const controller = new AbortController()
     const timer = setTimeout(async () => {
@@ -185,10 +198,9 @@ function App() {
           value={eventId ? '' : filters.q || ''} onChange={e => update({q: e.target.value})} />
       </label>
       <div className="account">
-        {token ? <>
-          <button onClick={() => setModal({page:'history'})}>My bookings</button>
-          <button onClick={() => authenticate(null)}>Sign out</button>
-        </> : <button className="primary" onClick={() => setModal({page:'login'})}>Sign in</button>}
+        {token ? <Account email={sessionStorage.getItem('eventora-email')}
+          bookings={() => setModal({page:'history'})} signOut={() => authenticate(null)} />
+        : <button className="primary" onClick={() => setModal({page:'login'})}>Sign in</button>}
       </div>
     </nav></header>
     {eventId ? <EventDetails key={eventId} id={eventId} explore={explore} book={book} back={back} revision={revision} />
