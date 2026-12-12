@@ -747,3 +747,153 @@ def test_delete_returns_safe_error_for_unexpected_failure(event_api, editable_ev
     assert "private database details" not in response.text
     with client.app.state.session_factory() as session:
         assert session.get(Event, event_id) is not None
+
+
+@pytest.fixture
+def buyer(event_api):
+    client, _, _ = event_api
+    credentials = {"email": "buyer@example.com", "password": "a-long-test-password"}
+    account = client.post("/api/auth/register", json=credentials).json()
+    token = client.post("/api/auth/login", json=credentials).json()["access_token"]
+    return account["id"], {"Authorization": f"Bearer {token}"}
+
+
+def test_book_tickets_preserves_price_and_allows_repeat_bookings(event_api, editable_events, buyer):
+    client, admin, _ = event_api
+    user_id, headers = buyer
+    event_id = editable_events["same-time"]
+    url = f"/api/events/{event_id}"
+    first = client.post(url + "/book", headers=headers, json={"tickets": 2})
+    assert first.status_code == 201
+    receipt = first.json()
+    assert UUID(receipt["id"]).version == 4
+    assert receipt["event_id"] == event_id
+    assert receipt["ticket_count"] == 2
+    assert receipt["total_price_paise"] == 99900
+    assert receipt["status"] == "confirmed"
+    assert datetime.fromisoformat(receipt["booked_at"]).utcoffset() == timedelta(0)
+    assert client.patch(url, headers=admin, json={"ticket_price_paise": 0}).status_code == 200
+    second = client.post(url + "/book", headers=headers, json={"tickets": 1})
+    assert second.status_code == 201
+    assert second.json()["id"] != receipt["id"]
+    assert second.json()["total_price_paise"] == 0
+    with client.app.state.session_factory() as session:
+        booking = session.get(Booking, receipt["id"])
+        assert booking.user_id == user_id
+        assert booking.cancelled_at is None
+        assert booking.total_price_paise == 99900
+        assert session.get(Event, event_id).seats_available == 0
+
+
+def test_book_rejects_invalid_input_and_unauthenticated_requests(event_api, editable_events):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    url = f"/api/events/{event_id}/book"
+    secret = client.app.state.jwt_secret
+    expired = jwt.encode({"sub": "1", "exp": 1}, secret, algorithm="HS256")
+    missing = jwt.encode({"sub": "999", "exp": 4102444800}, secret, algorithm="HS256")
+    assert client.post(url, json={"tickets": 1}).status_code == 401
+    for token in ("bad", expired, missing):
+        auth = {"Authorization": f"Bearer {token}"}
+        assert client.post(url, headers=auth, json={"tickets": 1}).status_code == 401
+    for count in (0, -1, 1.5, "1", True, None, 2**63):
+        assert client.post(url, headers=headers, json={"tickets": count}).status_code == 422
+    assert client.post(url, headers=headers, json={}).status_code == 422
+    for key in ("user_id", "price", "status"):
+        assert client.post(url, headers=headers, json={"tickets": 1, key: 1}).status_code == 422
+    for value, expected in [("invalid", 422), (uuid4(), 404)]:
+        response = client.post(f"/api/events/{value}/book", headers=headers, json={"tickets": 1})
+        assert response.status_code == expected
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, event_id).seats_available == 2
+        assert session.query(Booking).count() == 0
+
+
+def test_book_rejects_unavailable_events_without_deducting_seats(event_api, editable_events):
+    client, headers, _ = event_api
+    with client.app.state.session_factory() as session:
+        session.get(Event, editable_events["same-time"]).cancelled_at = datetime(2030, 1, 1, 11)
+        session.commit()
+    for code in ("past", "now", "sold-out", "same-time", "later"):
+        url = f"/api/events/{editable_events[code]}/book"
+        tickets = 3 if code == "later" else 1
+        assert client.post(url, headers=headers, json={"tickets": tickets}).status_code == 409
+    with client.app.state.session_factory() as session:
+        assert session.query(Booking).count() == 0
+        expected = {"past": 1, "now": 1, "sold-out": 0, "same-time": 3, "later": 2}
+        for code, seats in expected.items():
+            assert session.get(Event, editable_events[code]).seats_available == seats
+
+
+@pytest.mark.parametrize("seats,tickets,successes", [(1, 1, 1), (5, 3, 1), (10, 4, 2)])
+def test_concurrent_book_requests(event_api, editable_events, buyer, seats, tickets, successes):
+    client, admin, _ = event_api
+    event_id = editable_events["later"]
+    with client.app.state.session_factory() as session:
+        session.get(Event, event_id).seats_available = seats
+        session.commit()
+    start = Barrier(2, timeout=10)
+
+    def book(headers):
+        start.wait()
+        return client.post(f"/api/events/{event_id}/book", headers=headers, json={"tickets": tickets})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(book, [admin, buyer[1]]))
+    assert sorted(r.status_code for r in responses) == [201] * successes + [409] * (2 - successes)
+    with client.app.state.session_factory() as session:
+        assert session.query(Booking).count() == successes
+        assert session.get(Event, event_id).seats_available == seats - tickets * successes
+
+
+def test_book_racing_delete(event_api, editable_events, buyer):
+    client, admin, _ = event_api
+    event_id = editable_events["later"]
+    url = f"/api/events/{event_id}"
+    start = Barrier(2, timeout=10)
+
+    def book():
+        start.wait()
+        return client.post(url + "/book", headers=buyer[1], json={"tickets": 1})
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        request = pool.submit(book)
+        start.wait()
+        assert client.delete(url, headers=admin).status_code == 204
+        response = request.result()
+    with client.app.state.session_factory() as session:
+        event = session.get(Event, event_id)
+        if response.status_code == 201:
+            assert event.cancelled_at is not None
+            assert session.get(Booking, response.json()["id"]).event_id == event_id
+        else:
+            assert response.status_code == 404
+            assert event is None
+            assert session.query(Booking).count() == 0
+
+
+@pytest.mark.parametrize("failure", ["insert", "commit", "overflow"])
+def test_book_rolls_back_and_allows_retry(event_api, editable_events, monkeypatch, failure):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    url = f"/api/events/{event_id}/book"
+
+    def fail(session, *args):
+        if failure == "commit":
+            session.flush()
+        raise OperationalError("INSERT ...", {}, sqlite3.OperationalError("database is locked"))
+
+    with monkeypatch.context() as patch:
+        if failure == "overflow":
+            with client.app.state.session_factory() as session:
+                session.get(Event, event_id).ticket_price_paise = 2**62
+                session.commit()
+        else:
+            patch.setattr(Session, "add" if failure == "insert" else "commit", fail)
+        response = client.post(url, headers=headers, json={"tickets": 2})
+    assert response.status_code == (422 if failure == "overflow" else 503)
+    assert "database is locked" not in response.text
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, event_id).seats_available == 2
+        assert session.query(Booking).count() == 0
+    assert client.post(url, headers=headers, json={"tickets": 1}).status_code == 201
