@@ -730,3 +730,20 @@ def test_delete_rolls_back_on_commit_failure(event_api, editable_events, monkeyp
     with client.app.state.session_factory() as session:
         assert session.get(Event, event_id).cancelled_at is None
     assert client.delete(f"/api/events/{event_id}", headers=headers).status_code == 204
+
+
+def test_delete_returns_safe_error_for_unexpected_failure(event_api, editable_events, monkeypatch):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+
+    def fail_commit(session):
+        session.flush()
+        raise RuntimeError("private database details")
+
+    monkeypatch.setattr(Session, "commit", fail_commit)
+    with TestClient(client.app, raise_server_exceptions=False) as api:
+        response = api.delete(f"/api/events/{event_id}", headers=headers)
+    assert response.status_code == 500
+    assert "private database details" not in response.text
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, event_id) is not None

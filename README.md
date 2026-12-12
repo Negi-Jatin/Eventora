@@ -77,6 +77,18 @@ commits between the initial read and the update. Sending `cancelled_at` in a
 PATCH request returns `422`. If the database cannot complete the edit, the API
 returns `503`.
 
+### Delete or cancel an event
+
+Admins can call `DELETE /api/events/{id}` before the event starts. A successful
+request returns `204` with an empty body. An event with no booking history is
+deleted permanently, freeing its code. If any booking exists, even a cancelled
+one, the API records the UTC cancellation time and retains the event code,
+seat count and booking history. Both outcomes remove the event from lists and search.
+
+Missing events return `404`. Started or already cancelled events return `409`.
+SQLite reserves the write transaction before checking booking history so
+concurrent writes cannot change that decision mid-request.
+
 ## My AI Usage
 
 I used OpenAI Codex to discuss the backend architecture and review each API

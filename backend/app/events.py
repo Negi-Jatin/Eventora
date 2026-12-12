@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.tokens import require_admin, require_user
 from app.database import get_session
-from app.models import Event
+from app.models import Booking, Event
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 logger = getLogger(__name__)
@@ -313,3 +313,37 @@ def update_event(
                 detail="Event changed or has already started. Refresh and try again.",
             )
     return edited
+
+
+@router.delete(
+    "/{event_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)]
+)
+def delete_event(event_id: UUID, session: Annotated[Session, Depends(get_session)]) -> None:
+    # Reserve the SQLite writer before checking history so a booking cannot
+    # appear between the history check and permanent deletion.
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    event = session.get(Event, str(event_id))
+    if event is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
+    if event.cancelled_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Event already cancelled.")
+    now = storage_time(datetime.now(timezone.utc))
+    if event.starts_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Started events cannot be deleted."
+        )
+
+    history = select(Booking.id).where(Booking.event_id == event.id)
+    if session.scalar(select(history.exists())):
+        event.cancelled_at = now
+    else:
+        session.delete(event)
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        if getattr(error.orig, "sqlite_errorcode", None) == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Event has related records."
+            ) from error
+        raise
