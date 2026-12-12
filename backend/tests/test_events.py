@@ -209,6 +209,36 @@ def test_list_rejects_missing_invalid_and_expired_tokens(event_api):
         assert response.status_code == 401
 
 
+def test_list_excludes_cancelled_events_before_pagination(event_api, upcoming_events):
+    client, headers, _ = event_api
+    with client.app.state.session_factory() as session:
+        session.execute(
+            update(Event).where(Event.event_code == "same-time").values(
+                starts_at=datetime(2030, 1, 1, 12, 15),
+                cancelled_at=datetime(2030, 1, 1, 11),
+            )
+        )
+        session.commit()
+
+    response = client.get("/api/events", headers=headers)
+    assert response.status_code == 200
+    assert [item["event_code"] for item in response.json()] == ["sold-out", "later"]
+    for offset, code in enumerate(["sold-out", "later"]):
+        page = client.get("/api/events", params={"limit": 1, "offset": offset}, headers=headers)
+        assert page.status_code == 200
+        assert [item["event_code"] for item in page.json()] == [code]
+
+
+def test_list_is_empty_when_every_upcoming_event_is_cancelled(event_api, upcoming_events):
+    client, headers, _ = event_api
+    with client.app.state.session_factory() as session:
+        session.execute(update(Event).values(cancelled_at=datetime(2030, 1, 1, 11)))
+        session.commit()
+    response = client.get("/api/events", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 def test_list_can_paginate_in_sorted_order(event_api, upcoming_events):
     client, headers, _ = event_api
     items = client.get("/api/events", headers=headers).json()
