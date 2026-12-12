@@ -44,6 +44,13 @@ class Event(Base):
     cancelled_at: Mapped[datetime | None]
 
 
+class EventPoster(Base):
+    __tablename__ = "event_posters"
+
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    image_data: Mapped[bytes]
+
+
 class Booking(Base):
     __tablename__ = "bookings"
     __table_args__ = (

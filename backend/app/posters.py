@@ -1,5 +1,3 @@
-import logging
-import os
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -8,33 +6,17 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from PIL import Image, ImageOps
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from app.auth.tokens import require_admin
 from app.database import get_session
-from app.models import Event
+from app.models import Event, EventPoster
 
 router = APIRouter(tags=["posters"])
-logger = logging.getLogger(__name__)
 MAX_BYTES = 5 * 1024 * 1024
 FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
-URL_PREFIX = "/uploads/events/"
-
-
-def poster_directory() -> Path:
-    return Path(os.getenv("EVENT_POSTER_DIR", Path(__file__).resolve().parents[1] / "uploads/events"))
-
-
-def remove_file(url: str | None) -> None:
-    if not url or not url.startswith(URL_PREFIX):
-        return
-    filename = url.removeprefix(URL_PREFIX)
-    if Path(filename).name != filename or not filename.endswith(".webp"):
-        return
-    try:
-        (poster_directory() / filename).unlink(missing_ok=True)
-    except OSError:
-        logger.warning("Could not remove obsolete poster %s", filename)
 
 
 def prepare_poster(poster: UploadFile) -> bytes:
@@ -64,6 +46,14 @@ def prepare_poster(poster: UploadFile) -> bytes:
         raise HTTPException(422, "Invalid or damaged poster.") from error
 
 
+def store_poster(session: Session, event: Event, content: bytes) -> None:
+    statement = insert(EventPoster).values(event_id=event.id, image_data=content)
+    session.execute(statement.on_conflict_do_update(
+        index_elements=[EventPoster.event_id], set_={"image_data": statement.excluded.image_data}
+    ))
+    event.poster_url = f"/api/public/events/{event.id}/poster?v={uuid4()}"
+
+
 def change_poster(session: Session, event_id: UUID, content: bytes | None) -> str | None:
     # Read the previous URL under the same writer lock as deletion and replacement.
     session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -73,28 +63,13 @@ def change_poster(session: Session, event_id: UUID, content: bytes | None) -> st
     if event.cancelled_at is not None or event.starts_at <= datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(409, "Only upcoming active events can have their poster changed.")
 
-    previous = event.poster_url
-    new_url = None
-    if content is not None:
-        filename = f"{uuid4()}.webp"
-        folder = poster_directory()
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            with (folder / filename).open("xb") as target:
-                new_url = URL_PREFIX + filename
-                target.write(content)
-        except OSError as error:
-            remove_file(new_url)
-            raise HTTPException(503, "Poster storage is temporarily unavailable.") from error
-    event.poster_url = new_url
-    try:
-        session.commit()
-    except Exception:
-        session.rollback()
-        remove_file(new_url)
-        raise
-    remove_file(previous)
-    return new_url
+    if content is None:
+        session.execute(delete(EventPoster).where(EventPoster.event_id == event.id))
+        event.poster_url = None
+    else:
+        store_poster(session, event, content)
+    session.commit()
+    return event.poster_url
 
 
 @router.post("/api/events/{event_id}/poster", dependencies=[Depends(require_admin)])
@@ -110,12 +85,15 @@ def delete_poster(event_id: UUID, session: Annotated[Session, Depends(get_sessio
     change_poster(session, event_id, None)
 
 
-@router.get("/uploads/events/{poster_id}.webp", response_class=Response)
-def get_poster(poster_id: UUID) -> Response:
-    try:
-        content = (poster_directory() / f"{poster_id}.webp").read_bytes()
-    except FileNotFoundError as error:
-        raise HTTPException(404, "Poster not found.") from error
-    except OSError as error:
-        raise HTTPException(503, "Poster storage is temporarily unavailable.") from error
-    return Response(content, media_type="image/webp")
+@router.get("/api/public/events/{event_id}/poster", response_class=Response)
+def get_poster(
+    event_id: UUID, session: Annotated[Session, Depends(get_session)], v: UUID | None = None
+) -> Response:
+    # Cancelled events remain visible in booking history.
+    query = select(EventPoster.image_data).where(EventPoster.event_id == str(event_id))
+    if v is not None:
+        query = query.join(Event).where(Event.poster_url == f"/api/public/events/{event_id}/poster?v={v}")
+    content = session.scalar(query)
+    if content is None:
+        raise HTTPException(404, "Poster not found.")
+    return Response(content, media_type="image/webp", headers={"Cache-Control": "no-cache"})

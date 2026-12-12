@@ -6,12 +6,6 @@ import { api, apiOrigin, eventDate, matchingEvents, money } from './catalog'
 import Icon from './Icon'
 import { Dialog, EventFlow } from './dialogs'
 
-const prints = ['DEMO-BLOOM', 'DEMO-SCRIPT', 'DEMO-RUN', 'DEMO-CLAY']
-const photos = [
-  'ECHOES','STAGE','TECH','PRINT',
-  'JAZZ','RALLY','LAUGH','LIGHT',
-  'WEB','WALK','BASS','IMPROV',
-].map(code => 'DEMO-' + code)
 const quickDates = {today:'Today', tomorrow:'Tomorrow', weekend:'This Weekend'}
 const categories = ['Music', 'Comedy', 'Sports', 'Theatre', 'Workshops', 'Tech']
 const readFilters = () => Object.fromEntries(new URLSearchParams(location.search))
@@ -20,16 +14,9 @@ export function Artwork({ event, banner = false }) {
   const [failed, setFailed] = useState('')
   const poster = event.poster_url
   if (poster && failed !== poster) {
-    return <img className="artwork" src={apiOrigin + poster} alt="" onError={() => setFailed(poster)} />
+    return <img className="artwork" loading={banner ? 'eager' : 'lazy'} src={apiOrigin + poster} alt="" onError={() => setFailed(poster)} />
   }
-  const index = prints.indexOf(event.event_code)
-  if (index !== -1) return <div className={'artwork print print-' + index} />
   if (banner) return <div className="artwork echoes" />
-  const photo = photos.indexOf(event.event_code)
-  if (photo >= 0) return <div className="artwork photo" aria-hidden="true"
-    style={{backgroundPosition: `${photo % 4 * 100 / 3}% ${Math.floor(photo / 4) * 50}%`}}>
-    <strong>{event.name}</strong>
-  </div>
   return <div className={'artwork fallback ' + event.category.toLowerCase().replace(/[^a-z]/g, '')}>
     <Icon name={event.category} size={58} />{event.category}
   </div>
@@ -45,10 +32,9 @@ function Info({ event }) {
 function Hero({ events, explore }) {
   const [slide, setSlide] = useState(0)
   const start = useRef(null)
-  const featured = [...events].sort((a, b) => {
-    const rank = item => item.event_code === 'DEMO-ECHOES' ? 2 : Number(Boolean(item.poster_url))
-    return rank(b) - rank(a)
-  }).slice(0, 3)
+  const featured = [...events].sort((a, b) =>
+    Number(Boolean(b.poster_url)) - Number(Boolean(a.poster_url))
+  ).slice(0, 3)
   const current = slide % featured.length
   const event = featured[current]
   const move = delta => setSlide((current + delta + featured.length) % featured.length)

@@ -6,7 +6,7 @@ The Eventora frontend uses React, Vite and Tailwind.
 ## Run the homepage
 
 After installing backend dependencies, run `uv run --locked python -m app.demo`
-from `backend/` for an isolated preview with eight sample events. This starts
+from `backend/` for an isolated preview with 16 sample events and their posters. This starts
 the API on port 8000 and uses `eventora-demo.sqlite3`. To use your own events,
 start the regular backend described below instead.
 
@@ -199,11 +199,17 @@ per side. A 900 × 1200 portrait works well. The backend stores a WebP up to
 1200 × 1600 with the original aspect ratio. Resolve `poster_url` against the
 API origin and show a fallback if it is null or the image cannot be loaded.
 The URL is public. Event cancellation keeps the image for My Bookings.
-Replacement and permanent deletion trigger cleanup after the database commit.
+Each event has at most one WebP BLOB in `event_posters`. The API serves it at
+`GET /api/public/events/{id}/poster`. Use the returned versioned URL to pick
+up replacements. Uploads update the image and URL in one transaction.
+PUT and PATCH preserve the poster. Explicit poster removal or permanent
+event deletion removes its BLOB. Database backups now include uploaded images.
 
-Files default to `backend/uploads/events/`. Set `EVENT_POSTER_DIR` to a
-persistent, writable directory when deploying. Back up that directory with
-the SQLite database.
+Migration 0006 imports legacy uploads from `backend/uploads/events/` or
+`EVENT_POSTER_DIR`. Make those files available before upgrading. The migration
+leaves originals in place and stops if a referenced file is missing.
+The isolated demo imports the two sheets in `backend/demo_assets/` into
+individual poster records. Restarting the demo preserves admin edits and removals.
 
 ## Future enhancements
 

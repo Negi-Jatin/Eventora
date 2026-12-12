@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from app.auth.tokens import require_admin, require_user
 from app.database import get_session
 from app.models import Booking, Event, User
-from app.posters import remove_file
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 public_router = APIRouter(prefix="/api/public/events", tags=["public events"])
@@ -490,5 +489,3 @@ def delete_event(event_id: UUID, session: Annotated[Session, Depends(get_session
                 status_code=status.HTTP_409_CONFLICT, detail="Event has related records."
             ) from error
         raise
-    if not has_history:
-        remove_file(event.poster_url)
