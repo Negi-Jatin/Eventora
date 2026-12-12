@@ -62,8 +62,10 @@ date and time with a UTC offset. Price bounds `min_price_paise` and
 returns the same results as the upcoming list. Invalid filters return `422`.
 A database read failure returns `503` with `Events are temporarily unavailable.`
 
-Admins can edit an upcoming event with `PATCH /api/events/{id}`. The assessment
-lists `PUT` for this operation. This API uses `PATCH` so the admin can send
+Admins can replace all seven editable fields of an upcoming event with
+`PUT /api/events/{id}`, as required by the assessment. Omitting any editable
+field returns `422`. The planned frontend will use `PATCH /api/events/{id}`
+for partial edits so the admin can send
 only changed fields, such as `{"venue": "New venue"}`, instead of resending the
 full event. The editable fields are `event_code`, `name`, `venue`, `category`,
 `starts_at`, `time_zone`, and `ticket_price_paise`. Seat inventory is outside
@@ -74,7 +76,7 @@ time zone. Editing just `time_zone` keeps the same UTC start time. An event
 that has already started returns `409`, including when the requested edit
 tries to reschedule it. Cancelled events also return `409`, even if cancellation
 commits between the initial read and the update. Sending `cancelled_at` in a
-PATCH request returns `422`. If the database cannot complete the edit, the API
+PUT or PATCH request returns `422`. If the database cannot complete the edit, the API
 returns `503`.
 
 ### Delete or cancel an event

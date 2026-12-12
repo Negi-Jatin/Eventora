@@ -65,11 +65,10 @@ class EventDetails(BaseModel):
     time_zone: VenueTimeZone
 
 
-class EventCreate(EventDetails):
+class EventReplacement(EventDetails):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     starts_at: AwareDatetime
-    seats_available: int = Field(strict=True, ge=1, le=SQLITE_MAX_INTEGER)
 
     @field_validator("starts_at")
     @classmethod
@@ -84,6 +83,10 @@ class EventCreate(EventDetails):
         if start is not None:
             validate_start_offset(start, zone)
         return value
+
+
+class EventCreate(EventReplacement):
+    seats_available: int = Field(strict=True, ge=1, le=SQLITE_MAX_INTEGER)
 
 
 class EventPatch(BaseModel):
@@ -265,10 +268,21 @@ def create_event(
     return event
 
 
+@router.put("/{event_id}", response_model=EventResponse, dependencies=[Depends(require_admin)])
+def replace_event(
+    event_id: UUID, details: EventReplacement, session: Annotated[Session, Depends(get_session)]
+) -> Event:
+    return apply_event_update(event_id, details, session)
+
+
 @router.patch("/{event_id}", response_model=EventResponse, dependencies=[Depends(require_admin)])
 def update_event(
     event_id: UUID, details: EventPatch, session: Annotated[Session, Depends(get_session)]
 ) -> Event:
+    return apply_event_update(event_id, details, session)
+
+
+def apply_event_update(event_id: UUID, details: EventReplacement | EventPatch, session: Session) -> Event:
     event = session.get(Event, str(event_id))
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found.")
