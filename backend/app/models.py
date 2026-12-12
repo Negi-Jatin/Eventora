@@ -50,6 +50,11 @@ class Booking(Base):
         CheckConstraint("typeof(total_price_paise) = 'integer' AND total_price_paise >= 0",
                         name="ck_bookings_total"),
         CheckConstraint("status IN ('confirmed', 'cancelled')", name="ck_bookings_status"),
+        CheckConstraint(
+            "(status = 'confirmed' AND cancelled_at IS NULL) OR "
+            "(status = 'cancelled' AND cancelled_at IS NOT NULL)",
+            name="ck_bookings_cancellation",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
