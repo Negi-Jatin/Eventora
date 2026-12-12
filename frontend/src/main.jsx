@@ -1,25 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/dm-sans'
 import './style.css'
-import { api, apiOrigin, eventDate, money, pageSize, searchParams } from './catalog'
+import { api, eventDate, money, pageSize, searchParams } from './catalog'
+import { Artwork } from './Artwork'
+import EventDetails from './EventDetails'
 import Icon from './Icon'
 import { Dialog, EventFlow } from './dialogs'
 
 const quickDates = {today:'Today', tomorrow:'Tomorrow', weekend:'This Weekend'}
 const readFilters = () => Object.fromEntries(new URLSearchParams(location.search))
 
-export function Artwork({ event, banner = false }) {
-  const [failed, setFailed] = useState('')
-  const poster = event.poster_url
-  if (poster && failed !== poster) {
-    return <img className="artwork" loading={banner ? 'eager' : 'lazy'} src={apiOrigin + poster} alt="" onError={() => setFailed(poster)} />
-  }
-  if (banner) return null
-  return <div className={'artwork fallback ' + event.category.toLowerCase().replace(/[^a-z]/g, '')}>
-    <Icon name={event.category} size={58} />{event.category}
-  </div>
-}
+const eventRoute = () => location.pathname.match(/^\/events\/([^/]+)\/?$/)?.[1] || ''
 
 function Info({ event }) {
   return <div className="event-meta">
@@ -93,6 +85,8 @@ function Filters({ filters, update, close }) {
 }
 
 function App() {
+  const [eventId, setEventId] = useState(eventRoute)
+  const [revision, setRevision] = useState(0)
   const [page, setPage] = useState({items:[], categories:[]})
   const [request, setRequest] = useState(() => ({filters:readFilters(), offset:0}))
   const {filters, offset} = request
@@ -105,7 +99,10 @@ function App() {
     setLoading(true)
     setRequest({filters, offset, delay})
   }
-  const refresh = () => load(filters)
+  function refresh() {
+    setRevision(n => n + 1)
+    load(filters)
+  }
   const close = () => setModal(null)
   function authenticate(value) {
     if (value) sessionStorage.setItem('eventora', value)
@@ -137,19 +134,29 @@ function App() {
     return () => { clearTimeout(timer); controller.abort() }
   }, [request])
   useEffect(() => {
-    const restore = () => { load(readFilters()); close() }
+    history.scrollRestoration = 'manual'
+    const restore = () => {
+      close()
+      const id = eventRoute()
+      setEventId(id)
+      if (!id && new URLSearchParams(filters).toString() !== location.search.slice(1)) load(readFilters())
+    }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
-  }, [])
+  }, [filters])
+  useLayoutEffect(() => {
+    window.scrollTo(0, eventId ? 0 : history.state?.scroll || 0)
+  }, [eventId, filters])
   function update(changes, reset = false) {
-    const params = new URLSearchParams(reset ? {} : filters)
+    const params = new URLSearchParams(reset || eventId ? {} : filters)
     for (const [key, value] of Object.entries(changes)) {
       if (value) params.set(key, value)
       else params.delete(key)
     }
-    const target = params.size ? '?' + params : '/'
-    if ('q' in changes && filters.q) history.replaceState(null, '', target)
+    const target = params.size ? '/?' + params : '/'
+    if (!eventId && 'q' in changes && filters.q) history.replaceState(null, '', target)
     else history.pushState(null, '', target)
+    setEventId('')
     load(Object.fromEntries(params), 0, changes.q ? 350 : 0)
   }
   const {items:events, categories} = page
@@ -159,14 +166,23 @@ function App() {
     update(criteria, true)
     window.scrollTo(0, 0)
   }
-  const explore = event => setModal({page: 'details', event})
+  function explore(event) {
+    if (!eventId) history.replaceState({scroll:window.scrollY}, '')
+    const depth = eventId ? (history.state?.depth || 0) : 0
+    history.pushState({depth:eventId && !depth ? 0 : depth + 1}, '', '/events/' + event.id)
+    setEventId(event.id)
+  }
+  function back() {
+    if (history.state?.depth) history.go(-history.state.depth)
+    else browse({})
+  }
   const book = event => setModal({page: token ? 'book' : 'login', event})
   return <>
     <header><nav className="wrap">
       <a className="brand" href="/"><span>E</span>Eventora</a>
       <label className="search"><Icon name="search" size={23} />
         <input type="search" maxLength={200} placeholder="Search events, venues, categories..." aria-label="Search events, venues"
-          value={filters.q || ''} onChange={e => update({q: e.target.value})} />
+          value={eventId ? '' : filters.q || ''} onChange={e => update({q: e.target.value})} />
       </label>
       <div className="account">
         {token ? <>
@@ -175,7 +191,8 @@ function App() {
         </> : <button className="primary" onClick={() => setModal({page:'login'})}>Sign in</button>}
       </div>
     </nav></header>
-    <main className="wrap">
+    {eventId ? <EventDetails key={eventId} id={eventId} explore={explore} book={book} back={back} revision={revision} />
+    : <main className="wrap">
       {!!events.length && !filtered && (offset > 0 || (!loading && !error)) && <Hero events={events.slice(0, pageSize)} explore={explore} />}
       <div className="chips">{['', ...categories].map(value => {
         return <button key={value} aria-pressed={(filters.category || '') === value}
@@ -226,7 +243,7 @@ function App() {
           {loading ? 'Loading…' : error ? 'Retry' : 'Load more'}
         </button>}
       </div>}
-    </main>
+    </main>}
     <footer><div className="wrap">
       <div className="footer-links">
         <div><a className="brand" href="/"><span>E</span>Eventora</a>
