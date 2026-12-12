@@ -1,7 +1,28 @@
 # Event Ticket Booking System
 
 A ticket booking system for the Incubyte TDD kata. The backend uses FastAPI.
-The planned frontend uses React and Tailwind.
+The Eventora frontend uses React, Vite and Tailwind.
+
+## Run the homepage
+
+After installing backend dependencies, run `uv run --locked python -m app.demo`
+from `backend/` for an isolated preview with eight sample events. This starts
+the API on port 8000 and uses `eventora-demo.sqlite3`. To use your own events,
+start the regular backend described below instead.
+
+In a second terminal with Node.js 22 installed, run:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. The development server proxies API and poster requests
+to port 8000. The homepage filters the public event list locally and uses the
+venue's calendar day for date filters. Run `npm test` for catalog checks and
+`npm run build` for the production bundle. For a separate production API,
+set `VITE_API_ORIGIN` before building and configure the allowed frontend origin.
 
 ## Backend setup
 
