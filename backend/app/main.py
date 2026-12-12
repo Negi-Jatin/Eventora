@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.auth.routes import router as auth_router
 from app.auth.tokens import signing_key
+from app.bookings import router as bookings_router
 from app.database import database_url, register_sqlite_functions
 from app.events import router as events_router
 
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     app.include_router(auth_router)
     app.include_router(events_router)
+    app.include_router(bookings_router)
 
     @app.exception_handler(OperationalError)
     async def database_error(_: Request, error: OperationalError) -> JSONResponse:

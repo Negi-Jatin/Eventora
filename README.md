@@ -116,6 +116,21 @@ Missing events return `404`. Started or cancelled events return `409`.
 The API returns `422` for invalid counts, extra fields, or integer overflow.
 Seat counts must be positive whole numbers.
 
+### View my bookings
+
+`GET /api/bookings/me` returns the signed-in user's bookings, newest first.
+Each entry includes the original booking total and current event details.
+The booking's `cancelled_at` records user cancellation. The nested
+`event.cancelled_at` records admin cancellation. Both timestamps use UTC.
+
+Use `GET /api/bookings/me?status=event_cancelled&limit=10&offset=0` to filter
+before pagination. The filter matches `display_status`, evaluated in this order:
+
+1. `booking_cancelled` when the user cancelled, even if the admin later cancelled the event.
+2. `event_cancelled` when the admin cancelled an event with a confirmed booking.
+3. `started` once the event's start time is reached.
+4. `confirmed` for all other bookings. Only these entries have `can_cancel` set to true.
+
 ## Future enhancements
 
 **Notify Me** would let users subscribe to a sold-out event. When an admin
