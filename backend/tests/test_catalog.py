@@ -20,6 +20,40 @@ from app.models import Event
 PUBLIC = "/api/public/events"
 
 
+def test_combined_search_and_metadata(catalog):
+    client, admin, url, details = catalog
+    for code, category, price in [("B", "music", 0), ("C", "Art", 200)]:
+        body = dict(details, event_code=code, category=category, name=code, venue="Pune",
+                    ticket_price_paise=price, description="Jazz")
+        assert client.post("/api/events", headers=admin, json=body).status_code == 201
+
+    def search(**params):
+        result = client.get(PUBLIC + "/search", params={"include_meta": True, **params})
+        assert result.status_code == 200
+        return result.json()
+
+    assert search(q=" jazz ")["total"] == 1
+    assert search(q="MuS")["total"] == 2
+    assert search(q="pune", category="music", max_price_paise=0)["total"] == 1
+    assert search(q="%")["total"] == 0
+    first = search(q="  ", limit=1, sort="price_asc")
+    assert first["items"][0]["event_code"] == "B"
+    assert first["total"] == 3 and first["has_more"]
+    assert first["categories"] == ["Art", "Music"]
+    last = search(limit=1, offset=2, sort="price_desc")
+    assert last["items"] == first["items"] and not last["has_more"]
+    assert search(offset=5)["items"] == []
+    assert search(q="missing")["categories"] == first["categories"]
+    assert client.post(url + "/book", headers=admin, json={"tickets": 1}).status_code == 201
+    assert search(available_only=True)["total"] == 2
+    assert search()["total"] == 3
+    assert client.delete(url, headers=admin).status_code == 204
+    assert search(q="Jazz")["total"] == 0
+    assert search()["categories"] == ["Art", "music"]
+    for invalid in [{"sort": "other"}, {"q": "x" * 201}]:
+        assert client.get(PUBLIC + "/search", params=invalid).status_code == 422
+
+
 @pytest.fixture
 def catalog(event_api):
     client, admin, _ = event_api

@@ -1,44 +1,42 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { matchingEvents, money } from '../src/catalog.js'
+import { searchParams, money } from '../src/catalog.js'
 
-const show = {
-  name: 'Echoes Live', category: 'Music', venue: 'Pune', starts_at: '2030-01-01T20:30:00Z',
-  time_zone: 'Asia/Kolkata', ticket_price_paise: 49950, seats_available: 2,
-}
-const free = { ...show, name: 'Meetup', ticket_price_paise: 0, seats_available: 0 }
-const events = [show, free]
-
-test('local quick dates exclude started shows and stop at Monday midnight', () => {
-  const at = (day, hour) => new Date(2026, 11, day, hour)
-  const shows = [at(11,12), at(11,23), at(12,0), at(13,17), at(14,0)]
-    .map(date => ({...show, starts_at:date.toISOString()}))
-  const filter = (when, day = 11) => matchingEvents(shows, {when}, at(day,12))
-  assert.deepEqual(filter('today'), [shows[1]])
-  assert.deepEqual(filter('tomorrow'), [shows[2]])
-  assert.deepEqual(filter('weekend'), shows.slice(2,4))
-  assert.deepEqual(filter('weekend',13), [shows[3]])
+test('combines discovery filters and requests a server page', () => {
+  const params = searchParams({q:' Pune ', category:'Music', free:'1', open:'on', sort:'low'}, 12)
+  assert.deepEqual(Object.fromEntries(params), {
+    q:'Pune', category:'Music', max_price_paise:'0', available_only:'true',
+    sort:'price_asc', limit:'12', offset:'12', include_meta:'true',
+  })
 })
 
-test('free events combine with search, category and availability', () => {
-  assert.deepEqual(matchingEvents(events, {free:'1', category:'Music', q:'Pune'}), [free])
-  assert.deepEqual(matchingEvents(events, {free:'1', open:'1'}), [])
+test('empty searches are omitted and price bounds use paise', () => {
+  const params = searchParams({q:' ', min:'0', max:'499.50', sort:'high'})
+  assert.equal(params.has('q'), false)
+  assert.equal(params.get('min_price_paise'), '0')
+  assert.equal(params.get('max_price_paise'), '49950')
+  assert.equal(params.get('sort'), 'price_desc')
 })
 
-test('combines case-insensitive discovery with inclusive prices and availability', () => {
-  assert.deepEqual(matchingEvents(events, {q:'PUNE', category:'music', open:'on', max:'499.50'}), [show])
-  assert.deepEqual(matchingEvents(events, {q:'echo', min:'500'}), [])
-  assert.deepEqual(matchingEvents(events, {max:'0'}), [free])
+test('quick dates use local midnight and stop at Monday', () => {
+  const at = day => new Date(2026, 11, day)
+  for (const [when, day, start, end] of [
+    ['today',11,11,12], ['tomorrow',11,12,13], ['weekend',11,12,14],
+    ['weekend',12,12,14], ['weekend',13,13,14],
+  ]) {
+    const params = searchParams({when}, 0, at(day))
+    assert.equal(params.get('starts_from'), at(start).toISOString())
+    assert.equal(params.get('starts_before'), at(end).toISOString())
+  }
 })
 
-test('uses the local calendar day at the venue', () => {
-  assert.deepEqual(matchingEvents(events, {to:'2030-01-01'}), [])
-  assert.deepEqual(matchingEvents(events, {from:'2030-01-02', to:'2030-01-02'}), events)
+test('custom dates include the full final local day', () => {
+  const params = searchParams({from:'2026-12-31', to:'2026-12-31'})
+  assert.equal(params.get('starts_from'), new Date(2026,11,31).toISOString())
+  assert.equal(params.get('starts_before'), new Date(2027,0,1).toISOString())
 })
 
-test('sorting preserves the original start order and formats exact prices', () => {
-  assert.deepEqual(matchingEvents(events, {sort:'low'}), [free, show])
-  assert.deepEqual(events, [show, free])
+test('formats exact prices', () => {
   assert.equal(money(49950), '₹499.50')
   assert.equal(money(0), 'Free')
 })

@@ -19,8 +19,8 @@ npm run dev
 ```
 
 Open http://localhost:5173. The development server proxies API and poster requests
-to port 8000. The homepage filters the public event list locally and uses the
-venue's calendar day for date filters. Run `npm test` for catalog checks and
+to port 8000. The homepage requests 12 matching events at a time. It converts
+the viewer's local calendar dates to UTC for the search API. Run `npm test` for catalog checks and
 `npm run build` for the production bundle. For a separate production API,
 set `VITE_API_ORIGIN` before building and configure the allowed frontend origin.
 
@@ -86,6 +86,14 @@ Use `GET /api/events/search?venue=Pune&category=concert&max_price_paise=50000`
 to filter the upcoming list. Name and venue match part of the text, and
 category matches the full value. Text matching ignores case. Combine filters
 with `limit` and `offset` to page through the matches.
+
+Both search routes accept `q` for partial matches across name, venue or category.
+Use `available_only=true` to hide sold-out events and `sort=price_asc` or
+`sort=price_desc` for price order. The default is `earliest`.
+With `include_meta=true`, the response contains `items`, `total`, `limit`,
+`offset`, `has_more` and categories from all upcoming events. Otherwise it
+remains a list. Changes between page requests can shift offsets. Refresh to
+retrieve the latest ordering.
 
 `starts_from` is inclusive and `starts_before` is exclusive. Both require a
 date and time with a UTC offset. Price bounds `min_price_paise` and

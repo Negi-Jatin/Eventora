@@ -3,7 +3,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from logging import getLogger
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import (
     AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator,
 )
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -148,7 +148,20 @@ class EventPagination(BaseModel):
     offset: int = Field(default=0, ge=0, le=SQLITE_MAX_INTEGER)
 
 
+class EventPage(BaseModel):
+    items: list[EventResponse]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
+    categories: list[str]
+
+
 class EventSearch(EventPagination):
+    q: str | None = Field(default=None, max_length=200)
+    available_only: bool = False
+    sort: Literal["earliest", "price_asc", "price_desc"] = "earliest"
+    include_meta: bool = False
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -218,13 +231,25 @@ def list_upcoming_events(
     return fetch_event_page(session, upcoming_events_query(), pagination)
 
 
-@public_router.get("/search", response_model=list[EventResponse])
-@router.get("/search", response_model=list[EventResponse], dependencies=[Depends(require_user)])
+@public_router.get("/search", response_model=list[EventResponse] | EventPage)
+@router.get("/search", response_model=list[EventResponse] | EventPage, dependencies=[Depends(require_user)])
 def search_events(
     filters: Annotated[EventSearch, Query()],
     session: Annotated[Session, Depends(get_session)],
-) -> Sequence[Event]:
-    query = upcoming_events_query()
+) -> Sequence[Event] | EventPage:
+    upcoming = upcoming_events_query()
+    query = upcoming
+    if filters.q:
+        query = query.where(or_(*(
+            func.unicode_casefold(column).contains(filters.q.casefold(), autoescape=True)
+            for column in (Event.name, Event.venue, Event.category)
+        )))
+    if filters.available_only:
+        query = query.where(Event.seats_available > 0)
+    if filters.sort != "earliest":
+        price = Event.ticket_price_paise
+        order = price.asc() if filters.sort == "price_asc" else price.desc()
+        query = query.order_by(None).order_by(order, Event.starts_at, Event.id)
     if filters.name is not None:
         query = query.where(func.unicode_casefold(Event.name).contains(
             filters.name.casefold(), autoescape=True
@@ -243,7 +268,19 @@ def search_events(
         query = query.where(Event.ticket_price_paise >= filters.min_price_paise)
     if filters.max_price_paise is not None:
         query = query.where(Event.ticket_price_paise <= filters.max_price_paise)
-    return fetch_event_page(session, query, filters)
+    if not filters.include_meta:
+        return fetch_event_page(session, query, filters)
+
+    page = EventPagination(limit=filters.limit or 12, offset=filters.offset)
+    items = fetch_event_page(session, query, page)
+    total = session.scalar(query.order_by(None).with_only_columns(func.count(Event.id)))
+    # Categories come from all upcoming events, independent of the current page and filters.
+    categories = session.scalars(
+        upcoming.order_by(None).with_only_columns(func.min(Event.category))
+        .group_by(func.unicode_casefold(Event.category)).order_by(func.unicode_casefold(Event.category))
+    ).all()
+    return EventPage(items=items, total=total, limit=page.limit, offset=page.offset,
+                     has_more=page.offset + len(items) < total, categories=categories)
 
 
 @public_router.get("/{event_id}", response_model=EventResponse)

@@ -40,29 +40,26 @@ function localRange(when, now) {
   return {start, end}
 }
 
-export function matchingEvents(events, filters, now = new Date()) {
+export const pageSize = 12
+
+export function searchParams(filters, offset = 0, now = new Date()) {
+  const params = new URLSearchParams({limit:pageSize, offset, include_meta:true})
+  if (filters.q?.trim()) params.set('q', filters.q.trim())
+  if (filters.category) params.set('category', filters.category)
+  if (filters.open) params.set('available_only', 'true')
+  if (filters.sort === 'low') params.set('sort', 'price_asc')
+  if (filters.sort === 'high') params.set('sort', 'price_desc')
+  if (filters.min) params.set('min_price_paise', Math.round(Number(filters.min) * 100))
+  if (filters.free) params.set('max_price_paise', 0)
+  else if (filters.max) params.set('max_price_paise', Math.round(Number(filters.max) * 100))
+
   const range = localRange(filters.when, now)
-  const search = filters.q?.trim().toLowerCase()
-  const matches = events.filter(event => {
-    if (filters.free && event.ticket_price_paise !== 0) return false
-    if (range) {
-      const time = new Date(event.starts_at)
-      if (time <= now || time < range.start || time >= range.end) return false
-    }
-    if (search && ![event.name, event.venue].some(text => text.toLowerCase().includes(search))) return false
-    if (filters.category && event.category.toLowerCase() !== filters.category.toLowerCase()) return false
-    if (filters.open && !event.seats_available) return false
-    if (filters.min && event.ticket_price_paise < Math.round(Number(filters.min) * 100)) return false
-    if (filters.max && event.ticket_price_paise > Math.round(Number(filters.max) * 100)) return false
-    if (filters.from || filters.to) {
-      const date = new Date(event.starts_at).toLocaleDateString('sv-SE', {timeZone: event.time_zone})
-      if (filters.from && date < filters.from || filters.to && date > filters.to) return false
-    }
-    return true
-  })
-  if (filters.sort === 'low' || filters.sort === 'high') {
-    const direction = filters.sort === 'low' ? 1 : -1
-    matches.sort((a, b) => direction * (a.ticket_price_paise - b.ticket_price_paise))
+  const start = range?.start || (filters.from && new Date(filters.from + 'T00:00:00'))
+  const end = range?.end || (filters.to && new Date(filters.to + 'T00:00:00'))
+  if (start) params.set('starts_from', start.toISOString())
+  if (end) {
+    if (!range) end.setDate(end.getDate() + 1)
+    params.set('starts_before', end.toISOString())
   }
-  return matches
+  return params
 }

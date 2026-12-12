@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/dm-sans'
 import './style.css'
-import { api, apiOrigin, eventDate, matchingEvents, money } from './catalog'
+import { api, apiOrigin, eventDate, money, pageSize, searchParams } from './catalog'
 import Icon from './Icon'
 import { Dialog, EventFlow } from './dialogs'
 
 const quickDates = {today:'Today', tomorrow:'Tomorrow', weekend:'This Weekend'}
-const categories = ['Music', 'Comedy', 'Sports', 'Theatre', 'Workshops', 'Tech']
 const readFilters = () => Object.fromEntries(new URLSearchParams(location.search))
 
 export function Artwork({ event, banner = false }) {
@@ -94,14 +93,19 @@ function Filters({ filters, update, close }) {
 }
 
 function App() {
-  const [events, setEvents] = useState(null)
-  const [error, setError] = useState(false)
-  const [revision, setRevision] = useState(0)
-  const [filters, setFilters] = useState(readFilters)
-  const [count, setCount] = useState(12)
+  const [page, setPage] = useState({items:[], categories:[]})
+  const [request, setRequest] = useState(() => ({filters:readFilters(), offset:0}))
+  const {filters, offset} = request
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [modal, setModal] = useState(null)
   const [token, setToken] = useState(() => sessionStorage.getItem('eventora'))
-  const refresh = () => setRevision(value => value + 1)
+  function load(filters, offset = 0, delay = 0) {
+    setError('')
+    setLoading(true)
+    setRequest({filters, offset, delay})
+  }
+  const refresh = () => load(filters)
   const close = () => setModal(null)
   function authenticate(value) {
     if (value) sessionStorage.setItem('eventora', value)
@@ -110,14 +114,30 @@ function App() {
   }
   useEffect(() => {
     const controller = new AbortController()
-    setError(false)
-    api('public/events', {signal: controller.signal}).then(setEvents).catch(() => {
-      if (!controller.signal.aborted) setError(true)
-    })
-    return () => controller.abort()
-  }, [revision])
+    const timer = setTimeout(async () => {
+      try {
+        const params = searchParams(filters, offset)
+        const result = await api('public/events/search?' + params, {signal:controller.signal})
+        if (controller.signal.aborted) return
+        setPage(previous => {
+          if (!offset) return result
+          const events = new Map(previous.items.map(event => [event.id, event]))
+          for (const event of result.items) events.set(event.id, event)
+          return {...result, items:[...events.values()]}
+        })
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err.status === 422 || err instanceof RangeError
+            ? 'Check your search and filter values.' : 'Couldn’t load events.')
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }, request.delay || 0)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [request])
   useEffect(() => {
-    const restore = () => { setFilters(readFilters()); setCount(12); close() }
+    const restore = () => { load(readFilters()); close() }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
   }, [])
@@ -130,16 +150,11 @@ function App() {
     const target = params.size ? '?' + params : '/'
     if ('q' in changes && filters.q) history.replaceState(null, '', target)
     else history.pushState(null, '', target)
-    setFilters(Object.fromEntries(params))
-    setCount(12)
+    load(Object.fromEntries(params), 0, changes.q ? 350 : 0)
   }
-  const visible = matchingEvents(events || [], filters)
+  const {items:events, categories} = page
   const activeFilters = ['from','to','min','max','open'].some(key => filters[key])
-  const filtered = filters.q || filters.category || activeFilters || filters.when || filters.free
-  const chips = ['All', ...categories]
-  for (const {category} of events || []) {
-    if (!chips.some(c => c.toLowerCase() === category.toLowerCase())) chips.push(category)
-  }
+  const filtered = filters.q?.trim() || filters.category || activeFilters || filters.when || filters.free
   function browse(criteria) {
     update(criteria, true)
     window.scrollTo(0, 0)
@@ -150,7 +165,7 @@ function App() {
     <header><nav className="wrap">
       <a className="brand" href="/"><span>E</span>Eventora</a>
       <label className="search"><Icon name="search" size={23} />
-        <input type="search" placeholder="Search events, venues..." aria-label="Search events, venues"
+        <input type="search" maxLength={200} placeholder="Search events, venues, categories..." aria-label="Search events, venues"
           value={filters.q || ''} onChange={e => update({q: e.target.value})} />
       </label>
       <div className="account">
@@ -161,11 +176,10 @@ function App() {
       </div>
     </nav></header>
     <main className="wrap">
-      {!!events?.length && !filtered && <Hero events={events} explore={explore} />}
-      <div className="chips">{chips.map(name => {
-        const value = name === 'All' ? '' : name
-        return <button key={name} aria-pressed={(filters.category || '') === value}
-          onClick={() => update({category:value})}><Icon name={name} />{value || 'All events'}</button>
+      {!!events.length && !filtered && (offset > 0 || (!loading && !error)) && <Hero events={events.slice(0, pageSize)} explore={explore} />}
+      <div className="chips">{['', ...categories].map(value => {
+        return <button key={value} aria-pressed={(filters.category || '') === value}
+          onClick={() => update({category:value})}><Icon name={value || 'All'} />{value || 'All events'}</button>
       })}</div>
       <div className="quick" role="group" aria-label="Quick filters">
         {Object.entries(quickDates).map(([key, label]) =>
@@ -186,11 +200,11 @@ function App() {
           </select>
         </label>
       </div>
-      {filtered && <button className="reset" onClick={() => update({}, true)}>Clear all filters <Icon name="close" size={16} /></button>}
-      {error ? <div className="empty" role="alert">Couldn’t load events.<button className="primary" onClick={refresh}>Retry</button></div>
-      : !events ? <div className="cards" aria-label="Loading events">{[1,2,3,4].map(key => <div key={key} className="poster animate-pulse" />)}</div>
-      : !visible.length ? <p className="empty">{filtered ? 'No matching events. Try a different search or clear the filters.' : 'No upcoming events yet.'}</p>
-      : <div className="cards">{visible.slice(0,count).map(event =>
+      {filtered && <button className="reset" onClick={() => update({sort:filters.sort}, true)}>Clear all filters <Icon name="close" size={16} /></button>}
+      {error && !offset ? <div className="empty" role="alert">{error}<button className="primary" onClick={refresh}>Retry</button></div>
+      : loading && !offset ? <div className="cards" aria-label="Loading events">{[1,2,3,4].map(key => <div key={key} className="poster animate-pulse" />)}</div>
+      : !events.length ? <p className="empty">{filtered ? 'No matching events. Try a different search or clear the filters.' : 'No upcoming events yet.'}</p>
+      : <div className="cards">{events.map(event =>
         <article key={event.id}>
           <button className="card-link" onClick={() => explore(event)}>
             <div className="poster"><Artwork event={event} /></div>
@@ -204,9 +218,13 @@ function App() {
           </div>
         </article>
       )}</div>}
-      {!error && visible.length > 12 && <div className="pagination">
-        <p role="status">Showing {Math.min(count, visible.length)} of {visible.length} events</p>
-        {visible.length > count && <button className="control" onClick={() => setCount(count + 12)}>Load more</button>}
+      {(offset > 0 || (!loading && !error)) && (page.total > pageSize || offset > 0) && <div className="pagination">
+        <p role="status">Showing {events.length} of {page.total} events</p>
+        {error && <span role="alert">{error}</span>}
+        {page.has_more && <button className="control" disabled={loading}
+          onClick={() => load(filters, page.offset + page.limit)}>
+          {loading ? 'Loading…' : error ? 'Retry' : 'Load more'}
+        </button>}
       </div>}
     </main>
     <footer><div className="wrap">
