@@ -898,3 +898,121 @@ def test_book_rolls_back_and_allows_retry(event_api, editable_events, monkeypatc
         assert session.get(Event, event_id).seats_available == 2
         assert session.query(Booking).count() == 0
     assert client.post(url, headers=headers, json={"tickets": 1}).status_code == 201
+
+
+def test_add_seats_reopens_sold_out_event(event_api, editable_events, buyer):
+    client, admin, _ = event_api
+    event_id = editable_events["sold-out"]
+    url = f"/api/events/{event_id}"
+    response = client.post(url + "/add-seats", headers=admin, json={"seats": 5})
+    assert response.status_code == 200
+    assert response.json() == {"event_id": event_id, "seats_added": 5, "seats_available": 5}
+    booking = client.post(url + "/book", headers=buyer[1], json={"tickets": 2})
+    assert booking.status_code == 201
+    assert booking.json()["total_price_paise"] == 99900
+    assert client.post(url + "/add-seats", headers=admin, json={"seats": 1}).status_code == 200
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, event_id).seats_available == 4
+        saved = session.get(Booking, booking.json()["id"])
+        assert (saved.ticket_count, saved.total_price_paise) == (2, 99900)
+
+
+def test_add_seats_requires_admin(event_api, editable_events, buyer):
+    client, _, _ = event_api
+    url = f"/api/events/{editable_events['later']}/add-seats"
+    secret = client.app.state.jwt_secret
+    expired = jwt.encode({"sub": "1", "exp": 1}, secret, algorithm="HS256")
+    missing = jwt.encode({"sub": "999", "exp": 4102444800}, secret, algorithm="HS256")
+    assert client.post(url, json={"seats": 1}).status_code == 401
+    for token in ("invalid", expired, missing):
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.post(url, headers=headers, json={"seats": 1}).status_code == 401
+    assert client.post(url, headers=buyer[1], json={"seats": 1}).status_code == 403
+
+
+def test_add_seats_validates_count_and_prevents_overflow(event_api, editable_events):
+    client, admin, _ = event_api
+    event_id = editable_events["later"]
+    url = f"/api/events/{event_id}/add-seats"
+    for count in (0, -1, 1.5, "1", True, None, 2**63, 2**63 - 1):
+        assert client.post(url, headers=admin, json={"seats": count}).status_code == 422
+    for body in ({}, {"seats": 2, "name": "new"}):
+        assert client.post(url, headers=admin, json=body).status_code == 422
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, event_id).seats_available == 2
+
+
+def test_add_seats_rejects_inactive_and_missing_events(event_api, editable_events):
+    client, admin, _ = event_api
+    with client.app.state.session_factory() as session:
+        session.get(Event, editable_events["later"]).cancelled_at = datetime(2030, 1, 1, 11)
+        session.commit()
+    deleted = editable_events["same-time"]
+    assert client.delete(f"/api/events/{deleted}", headers=admin).status_code == 204
+    for event_id, expected in [("bad-id", 422), (uuid4(), 404), (deleted, 404)]:
+        result = client.post(f"/api/events/{event_id}/add-seats", headers=admin, json={"seats": 1})
+        assert result.status_code == expected
+    for code in ("past", "now", "later"):
+        url = f"/api/events/{editable_events[code]}/add-seats"
+        assert client.post(url, headers=admin, json={"seats": 1}).status_code == 409
+
+
+@pytest.mark.parametrize("operation", ["add", "book", "patch", "delete"])
+def test_add_seats_concurrent_writes(event_api, editable_events, operation):
+    client, admin, _ = event_api
+    event_id = editable_events["later"]
+    url = f"/api/events/{event_id}"
+    start = Barrier(2, timeout=10)
+
+    def add():
+        start.wait()
+        return client.post(url + "/add-seats", headers=admin, json={"seats": 5})
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(add)
+        start.wait()
+        if operation == "add":
+            other = client.post(url + "/add-seats", headers=admin, json={"seats": 3})
+        elif operation == "book":
+            other = client.post(url + "/book", headers=admin, json={"tickets": 1})
+        elif operation == "patch":
+            other = client.patch(url, headers=admin, json={"name": "Changed"})
+        else:
+            other = client.delete(url, headers=admin)
+        added = pending.result()
+    assert other.status_code == {"add": 200, "book": 201, "patch": 200, "delete": 204}[operation]
+    with client.app.state.session_factory() as session:
+        event = session.get(Event, event_id)
+        if operation == "delete":
+            assert added.status_code in (200, 404)
+            if added.status_code == 404:
+                assert added.json()["detail"] == "Event not found."
+            assert event is None
+            return
+        assert added.status_code == 200
+        assert event.seats_available == {"add": 10, "book": 6, "patch": 7}[operation]
+        if operation == "patch":
+            assert event.name == "Changed"
+
+
+@pytest.mark.parametrize("failure", ["lock", "commit", "unexpected"])
+def test_add_seats_failure_preserves_inventory(event_api, editable_events, monkeypatch, failure):
+    client, admin, _ = event_api
+    event_id = editable_events["later"]
+    url = f"/api/events/{event_id}/add-seats"
+
+    def fail(session):
+        if failure == "unexpected":
+            raise RuntimeError("private details")
+        raise OperationalError("UPDATE ...", {}, sqlite3.OperationalError("database is locked"))
+
+    with monkeypatch.context() as patch, TestClient(client.app, raise_server_exceptions=False) as api:
+        patch.setattr(Session, "connection" if failure == "lock" else "commit", fail)
+        response = api.post(url, headers=admin, json={"seats": 5})
+    assert response.status_code == (500 if failure == "unexpected" else 503)
+    assert "private details" not in response.text
+    assert "database is locked" not in response.text
+    with client.app.state.session_factory() as session:
+        assert session.get(Event, event_id).seats_available == 2
+    retry = client.post(url, headers=admin, json={"seats": 5})
+    assert retry.json()["seats_available"] == 7
