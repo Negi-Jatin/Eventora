@@ -868,6 +868,7 @@ def test_book_racing_delete(event_api, editable_events, buyer):
             assert session.get(Booking, response.json()["id"]).event_id == event_id
         else:
             assert response.status_code == 404
+            assert response.json()["detail"] == "Event not found."
             assert event is None
             assert session.query(Booking).count() == 0
 

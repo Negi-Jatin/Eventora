@@ -89,6 +89,19 @@ Missing events return `404`. Started or already cancelled events return `409`.
 SQLite reserves the write transaction before checking booking history so
 concurrent writes cannot change that decision mid-request.
 
+### Book tickets
+
+Signed-in users and admins can send `{"tickets": 3}` to
+`POST /api/events/{id}/book`. Each successful request creates a separate
+booking and returns `201` with a booking UUID, event ID, ticket count, total
+in paise, status and UTC booking time. The server uses the signed-in account
+and the event price at reservation time. Later price edits leave this total intact.
+
+The database checks availability and deducts seats in one conditional update.
+The deduction and booking insert commit together. A missing event returns
+`404`. Started or cancelled events and insufficient seats return `409`.
+Ticket counts must be positive whole numbers. Invalid input returns `422`.
+
 ## My AI Usage
 
 I used OpenAI Codex to discuss the backend architecture and review each API

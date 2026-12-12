@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.tokens import require_admin, require_user
 from app.database import get_session
-from app.models import Booking, Event
+from app.models import Booking, Event, User
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 logger = getLogger(__name__)
@@ -313,6 +313,76 @@ def update_event(
                 detail="Event changed or has already started. Refresh and try again.",
             )
     return edited
+
+
+class TicketRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tickets: int = Field(strict=True, ge=1, le=SQLITE_MAX_INTEGER)
+
+
+class BookingReceipt(BaseModel):
+    id: UUID
+    event_id: UUID
+    ticket_count: int
+    total_price_paise: int
+    status: str
+    booked_at: AwareDatetime
+
+
+@router.post("/{event_id}/book", status_code=status.HTTP_201_CREATED)
+def book_tickets(
+    event_id: UUID,
+    request: TicketRequest,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> BookingReceipt:
+    # Check the clock after waiting for any pending price, seat or cancellation write.
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    now = datetime.now(timezone.utc)
+    reserve = (
+        update(Event)
+        .where(
+            Event.id == str(event_id),
+            Event.cancelled_at.is_(None),
+            Event.starts_at > storage_time(now),
+            Event.seats_available >= request.tickets,
+        )
+        .values(seats_available=Event.seats_available - request.tickets)
+        .returning(Event.ticket_price_paise)
+    )
+    price = session.scalar(reserve)
+    if price is None:
+        event = session.get(Event, str(event_id))
+        if event is None:
+            raise HTTPException(status_code=404, detail="Event not found.")
+        if event.cancelled_at is not None:
+            raise HTTPException(status_code=409, detail="Event has been cancelled.")
+        if event.starts_at <= storage_time(now):
+            raise HTTPException(status_code=409, detail="Event has already started.")
+        raise HTTPException(status_code=409, detail="Not enough seats available.")
+
+    total = price * request.tickets
+    if total > SQLITE_MAX_INTEGER:
+        raise HTTPException(status_code=422, detail="Booking total exceeds the supported amount.")
+    booking = Booking(
+        user_id=user.id,
+        event_id=str(event_id),
+        ticket_count=request.tickets,
+        total_price_paise=total,
+        booked_at=storage_time(now),
+    )
+    session.add(booking)
+    session.flush()
+    receipt = BookingReceipt(
+        id=booking.id,
+        event_id=event_id,
+        ticket_count=booking.ticket_count,
+        total_price_paise=total,
+        status=booking.status,
+        booked_at=now,
+    )
+    session.commit()
+    return receipt
 
 
 @router.delete(
