@@ -16,7 +16,7 @@ export function Artwork({ event, banner = false }) {
   if (poster && failed !== poster) {
     return <img className="artwork" loading={banner ? 'eager' : 'lazy'} src={apiOrigin + poster} alt="" onError={() => setFailed(poster)} />
   }
-  if (banner) return <div className="artwork echoes" />
+  if (banner) return null
   return <div className={'artwork fallback ' + event.category.toLowerCase().replace(/[^a-z]/g, '')}>
     <Icon name={event.category} size={58} />{event.category}
   </div>
