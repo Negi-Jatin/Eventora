@@ -315,6 +315,54 @@ def update_event(
     return edited
 
 
+def check_inventory_event(session: Session, event_id: UUID, now: datetime) -> None:
+    event = session.get(Event, str(event_id))
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found.")
+    if event.cancelled_at is not None:
+        raise HTTPException(status_code=409, detail="Event has been cancelled.")
+    if event.starts_at <= storage_time(now):
+        raise HTTPException(status_code=409, detail="Event has already started.")
+
+
+class AddSeatsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    seats: int = Field(strict=True, ge=1, le=SQLITE_MAX_INTEGER)
+
+
+class SeatAddition(BaseModel):
+    event_id: UUID
+    seats_added: int
+    seats_available: int
+
+
+@router.post("/{event_id}/add-seats", dependencies=[Depends(require_admin)])
+def add_seats(
+    event_id: UUID,
+    request: AddSeatsRequest,
+    session: Annotated[Session, Depends(get_session)],
+) -> SeatAddition:
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    now = datetime.now(timezone.utc)
+    increase = (
+        update(Event)
+        .where(
+            Event.id == str(event_id),
+            Event.cancelled_at.is_(None),
+            Event.starts_at > storage_time(now),
+            Event.seats_available <= SQLITE_MAX_INTEGER - request.seats,
+        )
+        .values(seats_available=Event.seats_available + request.seats)
+        .returning(Event.seats_available)
+    )
+    available = session.scalar(increase)
+    if available is None:
+        check_inventory_event(session, event_id, now)
+        raise HTTPException(status_code=422, detail="Seat count exceeds the supported limit.")
+    session.commit()
+    return SeatAddition(event_id=event_id, seats_added=request.seats, seats_available=available)
+
+
 class TicketRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tickets: int = Field(strict=True, ge=1, le=SQLITE_MAX_INTEGER)
@@ -352,13 +400,7 @@ def book_tickets(
     )
     price = session.scalar(reserve)
     if price is None:
-        event = session.get(Event, str(event_id))
-        if event is None:
-            raise HTTPException(status_code=404, detail="Event not found.")
-        if event.cancelled_at is not None:
-            raise HTTPException(status_code=409, detail="Event has been cancelled.")
-        if event.starts_at <= storage_time(now):
-            raise HTTPException(status_code=409, detail="Event has already started.")
+        check_inventory_event(session, event_id, now)
         raise HTTPException(status_code=409, detail="Not enough seats available.")
 
     total = price * request.tickets

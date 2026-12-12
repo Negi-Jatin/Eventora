@@ -104,6 +104,24 @@ The deduction and booking insert commit together. A missing event returns
 `404`. Started or cancelled events and insufficient seats return `409`.
 Ticket counts must be positive whole numbers. Invalid input returns `422`.
 
+### Add seats
+
+Admins can send `{"seats": 50}` to `POST /api/events/{id}/add-seats` to add
+50 seats to the current availability, including when an event is sold out.
+The API returns `200` with `event_id`, `seats_added`, and `seats_available`.
+Each successful request adds seats again. The database increments availability
+atomically so a simultaneous booking or another addition is counted too.
+
+Missing events return `404`. Started or cancelled events return `409`.
+The API returns `422` for invalid counts, extra fields, or integer overflow.
+Seat counts must be positive whole numbers.
+
+## Future enhancements
+
+**Notify Me** would let users subscribe to a sold-out event. When an admin
+adds seats or a customer cancels a booking, subscribers would receive an alert
+if availability rises from zero. An alert would leave seats open for booking.
+
 ## My AI Usage
 
 I used OpenAI Codex to discuss the backend architecture and review each API
