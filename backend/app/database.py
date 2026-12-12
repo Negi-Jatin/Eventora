@@ -12,6 +12,7 @@ def database_url() -> str:
 
 
 def register_sqlite_functions(connection: Connection, _: ConnectionPoolEntry) -> None:
+    connection.execute("PRAGMA foreign_keys = ON")
     connection.create_function("unicode_casefold", 1, str.casefold, deterministic=True)
 
 

@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -39,3 +39,24 @@ class Event(Base):
     time_zone: Mapped[str] = mapped_column(String(100))
     ticket_price_paise: Mapped[int]
     seats_available: Mapped[int]
+    cancelled_at: Mapped[datetime | None]
+
+
+class Booking(Base):
+    __tablename__ = "bookings"
+    __table_args__ = (
+        CheckConstraint("typeof(ticket_count) = 'integer' AND ticket_count >= 1",
+                        name="ck_bookings_count"),
+        CheckConstraint("typeof(total_price_paise) = 'integer' AND total_price_paise >= 0",
+                        name="ck_bookings_total"),
+        CheckConstraint("status IN ('confirmed', 'cancelled')", name="ck_bookings_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id"), index=True)
+    ticket_count: Mapped[int]
+    total_price_paise: Mapped[int]
+    booked_at: Mapped[datetime] = mapped_column(server_default=func.current_timestamp())
+    status: Mapped[str] = mapped_column(String(10), server_default="confirmed")
+    cancelled_at: Mapped[datetime | None]
