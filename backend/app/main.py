@@ -1,9 +1,11 @@
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from logging import getLogger
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import OperationalError
@@ -31,6 +33,13 @@ def create_app() -> FastAPI:
             engine.dispose()
 
     app = FastAPI(title="Event Ticket Booking API", lifespan=lifespan)
+    origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[origin.strip() for origin in origins.split(",") if origin.strip()],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
     app.state.jwt_secret = jwt_secret
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     app.include_router(auth_router)

@@ -17,6 +17,16 @@ uv run --locked uvicorn app.main:app
 
 Open http://127.0.0.1:8000/docs for the API documentation.
 
+The API allows browser requests from `http://localhost:5173` and
+`http://127.0.0.1:5173` by default. To replace these defaults, set
+`CORS_ORIGINS` before starting the backend. Use comma-separated origins
+including the scheme and any non-default port, without paths or trailing
+slashes. For example, in PowerShell:
+
+```powershell
+$env:CORS_ORIGINS = "https://tickets.example.com,https://admin.example.com"
+```
+
 The API stores data in `backend/booking.sqlite3` by default. Set
 `BOOKING_DATABASE_URL` before running migrations and starting the API to use
 a different SQLite file.
