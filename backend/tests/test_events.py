@@ -399,6 +399,54 @@ def editable_events(event_api, upcoming_events):
         }
 
 
+@pytest.mark.parametrize("changes", [
+    {"name": "Changed"},
+    {"starts_at": "2030-01-02T09:00:00-05:00"},
+])
+def test_patch_blocks_cancelled_event_edits(event_api, editable_events, changes):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    cancelled_at = datetime(2030, 1, 1, 11)
+    with client.app.state.session_factory() as session:
+        event = session.get(Event, event_id)
+        event.cancelled_at = cancelled_at
+        session.commit()
+        original = (event.name, event.starts_at, event.cancelled_at)
+
+    response = client.patch(f"/api/events/{event_id}", json=changes, headers=headers)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Cancelled events cannot be edited."
+    with client.app.state.session_factory() as session:
+        saved = session.get(Event, event_id)
+        assert (saved.name, saved.starts_at, saved.cancelled_at) == original
+
+
+def test_patch_rechecks_cancellation_at_write_time(event_api, editable_events, monkeypatch):
+    client, headers, _ = event_api
+    event_id = editable_events["later"]
+    cancelled_at = datetime(2030, 1, 1, 12)
+    original_get = Session.get
+
+    def cancel_after_read(session, model, *args, **kwargs):
+        record = original_get(session, model, *args, **kwargs)
+        if model is Event:
+            with client.app.state.session_factory() as other:
+                other.execute(update(Event).where(Event.id == event_id).values(cancelled_at=cancelled_at))
+                other.commit()
+        return record
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "get", cancel_after_read)
+        response = client.patch(
+            f"/api/events/{event_id}", json={"name": "Changed"}, headers=headers
+        )
+    assert response.status_code == 409
+    with client.app.state.session_factory() as session:
+        saved = session.get(Event, event_id)
+        assert saved.name == "later"
+        assert saved.cancelled_at == cancelled_at
+
+
 def test_patch_changes_only_sent_fields(event_api, editable_events):
     client, headers, _ = event_api
     event_id = editable_events["sold-out"]
@@ -468,6 +516,8 @@ def test_update_accepts_own_event_code_and_rejects_duplicate_atomically(
     {"name": None},
     {"seats_available": 50},
     {"id": "different-id"},
+    {"cancelled_at": None},
+    {"cancelled_at": "2030-01-01T11:00:00Z"},
     {"ticket_price_paise": -1},
     {"ticket_price_paise": 4.5},
     {"starts_at": "2030-01-03T08:00:00"},
