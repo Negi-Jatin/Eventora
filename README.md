@@ -1,12 +1,36 @@
-# Event Ticket Booking System
+# Eventora — Event Ticket Booking System
 
-A ticket booking system for the Incubyte TDD kata. The backend uses FastAPI.
-The Eventora frontend uses React, Vite and Tailwind.
+Guests can search upcoming events by name, venue or category and filter by
+date, price and availability. Sign in to reserve tickets, see booking history
+or cancel before an event starts. Admins manage events, posters and inventory
+from a separate dashboard.
 
-## Run the homepage
+The React frontend uses Vite and Tailwind. The FastAPI backend uses SQLAlchemy
+and SQLite. Prices are stored as integer paise and event times are stored in UTC.
 
-After installing backend dependencies, run `uv run --locked python -m app.demo`
-from `backend/` for an isolated preview with 16 sample events and their posters. This starts
+[Test report](docs/test-report.md) · [My AI Usage](#my-ai-usage) · [Conversation records](prompts/)
+
+![Homepage with featured events, category filters and posters](docs/screenshots/home.jpg)
+
+| Event details | Ticket selection |
+| --- | --- |
+| ![Event time, location and remaining seats](docs/screenshots/details.jpg) | ![Booking dialog with quantity and total](docs/screenshots/booking.jpg) |
+
+| My Bookings | Admin dashboard |
+| --- | --- |
+| ![Booking history and cancellation controls](docs/screenshots/tickets.jpg) | ![Admin inventory, event filters and actions](docs/screenshots/admin.jpg) |
+
+## Run the demo
+
+Install Python 3.12+, [uv](https://docs.astral.sh/uv/) and Node.js 22.
+
+```sh
+cd backend
+uv sync --locked
+uv run --locked python -m app.demo
+```
+
+The demo includes 16 sample events and their posters. It starts
 the API on port 8000 and uses `eventora-demo.sqlite3`. To use your own events,
 start the regular backend described below instead.
 
@@ -112,7 +136,7 @@ A database read failure returns `503` with `Events are temporarily unavailable.`
 
 Admins can replace all seven editable fields of an upcoming event with
 `PUT /api/events/{id}`, as required by the assessment. Omitting any editable
-field returns `422`. The planned frontend will use `PATCH /api/events/{id}`
+field returns `422`. The dashboard uses `PATCH /api/events/{id}`
 for partial edits so the admin can send
 only changed fields, such as `{"venue": "New venue"}`, instead of resending the
 full event. The editable fields are `event_code`, `name`, `venue`, `category`,
@@ -259,7 +283,21 @@ at least one seat. I agreed to store prices in paise and approved keeping
 sold-out events in the upcoming list. I also asked for a query design that can
 support search, filters, and pagination.
 
-Codex handled routine setup and translated the agreed rules into backend
-validation, endpoint code, and tests.
+I chose guest browsing, sign-in at booking, a dedicated event page and a
+booking dialog. I also asked for separate cancellation states so customers
+can tell whether they cancelled a ticket or the organiser cancelled the event.
 
-Original assessment conversations belong in `prompts/`.
+I used ChatGPT and OpenAI Codex for design discussions, boilerplate and
+implementation. Codex translated the rules into validation code, API handlers,
+database changes and React components. I used AI assistance for mockups and
+sample artwork, writing tests, checking browser flows and preparing documentation.
+
+### Reflection
+
+Discussing one endpoint at a time helped me spot questions I had missed.
+For example, what happens if an admin changes the price while a customer
+is booking? We added a price check so the customer can review the new
+total before committing. Asking for failing tests first also gave me a way
+to check the generated changes against the rules I had chosen. Browser
+testing exposed a gap that API tests alone could miss, described in the
+[test report](docs/test-report.md).
