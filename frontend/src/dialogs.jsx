@@ -99,7 +99,7 @@ export function EventFlow({ initial, token, authenticate, close, refresh, showBo
           registered = true
         }
         const result = await api('auth/login', {body})
-        authenticate(result.access_token, body.email)
+        authenticate(result.access_token, body.email, result.role)
         if (resume) navigate(resume)
         else close()
       }

@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { validateAuth, credentials, expiresAt } from '../src/auth.js'
+import { validateAuth, credentials, expiresAt, adminAccess } from '../src/auth.js'
+
+test('only active admin sessions show dashboard navigation', () => {
+  const token = 'a.' + btoa('{"exp":1234}') + '.b'
+  assert.equal(adminAccess(token, 'admin', 1233999), true)
+  for (const role of ['user', undefined, null, 'invalid']) {
+    assert.equal(adminAccess(token, role, 1233999), false)
+  }
+  assert.equal(adminAccess(token, 'admin', 1234000), false)
+  assert.equal(adminAccess(null, 'admin'), false)
+})
 
 const fields = {email:' User@Example.com ', password:' abc123 ', confirm:' abc123 '}
 

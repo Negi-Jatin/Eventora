@@ -112,6 +112,15 @@ def test_login_returns_bearer_token_for_registered_user(registration_client) -> 
     assert response.status_code == 200
     assert response.json()["token_type"] == "bearer"
     assert response.json()["access_token"]
+    assert response.json()["role"] == "user"
+
+
+def test_login_rejects_client_supplied_role(registration_client):
+    client, _ = registration_client
+    credentials = {"email": "sam@example.com", "password": "a-long-test-password"}
+    assert client.post("/api/auth/register", json=credentials).status_code == 201
+    response = client.post("/api/auth/login", json={**credentials, "role": "admin"})
+    assert response.status_code == 422
 
 
 def test_login_uses_same_error_for_unknown_email_and_wrong_password(registration_client) -> None:
@@ -144,11 +153,14 @@ def test_admin_access_checks_token_and_account_role(registration_client, monkeyp
     create_admin.main()
 
     user_token = client.post("/api/auth/login", json=user).json()["access_token"]
-    admin_token = client.post(
+    admin_login = client.post(
         "/api/auth/login", json={"email": "admin@example.com", "password": password}
-    ).json()["access_token"]
+    ).json()
+    assert admin_login["role"] == "admin"
+    admin_token = admin_login["access_token"]
     secret = client.app.state.jwt_secret
     claims = jwt.decode(admin_token, secret, algorithms=["HS256"])
+    assert set(claims) == {"sub", "exp"}
     expired_token = jwt.encode(
         {**claims, "exp": datetime.now(timezone.utc) - timedelta(seconds=1)},
         secret,

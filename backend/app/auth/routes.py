@@ -30,6 +30,7 @@ class RegisteredUser(BaseModel):
 class AccessToken(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
+    role: Literal["user", "admin"]
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED, response_model=RegisteredUser)
@@ -59,4 +60,7 @@ def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password."
         )
-    return AccessToken(access_token=issue_access_token(user, request.app.state.jwt_secret))
+    return AccessToken(
+        access_token=issue_access_token(user, request.app.state.jwt_secret),
+        role=user.role,
+    )

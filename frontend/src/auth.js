@@ -29,3 +29,7 @@ export function expiresAt(token) {
     return 0
   }
 }
+
+export function adminAccess(token, role, now = Date.now()) {
+  return role === 'admin' && expiresAt(token) > now
+}

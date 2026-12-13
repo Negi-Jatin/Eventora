@@ -3,7 +3,7 @@ import Icon from './Icon'
 import { validateAuth, credentials } from './auth'
 import './account.css'
 
-export function Account({email, bookings, signOut}) {
+export function Account({email, bookings, signOut, admin}) {
   const [open, setOpen] = useState(false)
   const root = useRef(null)
   const trigger = useRef(null)
@@ -23,6 +23,7 @@ export function Account({email, bookings, signOut}) {
       aria-label="Account menu" aria-expanded={open}>{avatar}<Icon name="down" size={17} /></button>
     {open && <div className="profile-panel">
       <div>{avatar}<strong>{email || 'My account'}</strong></div>
+      {admin && <a href="/admin"><Icon name="calendar" />Admin dashboard</a>}
       <button onClick={() => { setOpen(false); trigger.current.focus(); bookings() }}>
         <Icon name="All" />My bookings
       </button>

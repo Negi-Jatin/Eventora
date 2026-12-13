@@ -4,7 +4,8 @@
 .profile-panel { position:absolute; top:calc(100% + 12px); right:0; background:white; border:1px solid #e2ebe7; border-radius:16px; width:min(285px,92vw); box-shadow:0 8px 35px #09241f24; padding:10px; font-size:15px; white-space:normal; }
 .profile-panel > * { padding:11px; gap:12px; width:100%; text-align:left; border-radius:9px; }
 .profile-panel > div { border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:6px; border-radius:0; overflow-wrap:anywhere; }
-.profile-panel button:hover { background:#eafbf2; }
+.profile-panel a { font-weight:600; }
+.profile-panel button:hover, .profile-panel a:hover { background:#eafbf2; }
 dialog.auth-dialog { padding:36px 30px 28px; width:min(440px,92%); max-height:94dvh; }
 .auth-dialog .brand { justify-content:center; margin:0 auto 22px; }
 .auth-dialog h2, .auth-dialog p { text-align:center; }

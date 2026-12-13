@@ -57,7 +57,9 @@ email and a password of 8 to 128 characters. Public registration creates a
 regular user. Emails are stored in lowercase and must be unique.
 
 Log in at `POST /api/auth/login` with the same email and password. A successful
-login returns `access_token` and `token_type` (`bearer`). Send the token as
+login returns `access_token`, `token_type` (`bearer`) and `role` (`user` or `admin`).
+Eventora uses the role for dashboard navigation. The server checks the account
+role in the database for every admin operation. Send the token as
 `Authorization: Bearer <access_token>` to protected routes. Tokens expire after
 one hour. Set `BOOKING_JWT_SECRET` to a strong random secret of at least 32 bytes
 to keep tokens valid across server restarts. Local runs use a temporary key when

@@ -7,7 +7,8 @@ import { Artwork } from './Artwork'
 import MyBookings from './MyBookings'
 import EventDetails from './EventDetails'
 import { Account } from './Account'
-import { expiresAt } from './auth'
+import { expiresAt, adminAccess } from './auth'
+import Admin from './Admin'
 import Icon from './Icon'
 import { Dialog, EventFlow } from './dialogs'
 
@@ -15,6 +16,7 @@ const quickDates = {today:'Today', tomorrow:'Tomorrow', weekend:'This Weekend'}
 const readFilters = () => Object.fromEntries(new URLSearchParams(location.search))
 
 const bookingsRoute = () => /^\/my-bookings\/?$/.test(location.pathname)
+const adminRoute = /^\/admin\/?$/.test(location.pathname)
 const eventRoute = () => location.pathname.match(/^\/events\/([^/]+)\/?$/)?.[1] || ''
 
 function Info({ event }) {
@@ -99,6 +101,8 @@ function App() {
   const [error, setError] = useState('')
   const [modal, setModal] = useState(null)
   const [token, setToken] = useState(() => sessionStorage.getItem('eventora'))
+  const role = sessionStorage.getItem('eventora-role')
+  const admin = adminAccess(token, role)
   function load(filters, offset = 0, delay = 0) {
     setError('')
     setLoading(true)
@@ -110,6 +114,7 @@ function App() {
   }
   const close = () => setModal(null)
   function showBookings() {
+    if (adminRoute) return location.assign('/my-bookings')
     close()
     if (!myBookings) history.pushState(null, '', '/my-bookings')
     setEventId('')
@@ -121,15 +126,18 @@ function App() {
     if (myBookings) browse({})
   }
   useEffect(() => {
-    if (myBookings && !token) setModal({page:'login'})
+    if ((myBookings || adminRoute) && !token) setModal({page:'login'})
   }, [myBookings, token])
-  function authenticate(value, email) {
+  function authenticate(value, email, accountRole) {
     if (value) {
       sessionStorage.setItem('eventora', value)
       sessionStorage.setItem('eventora-email', email.toLowerCase())
+      if (accountRole) sessionStorage.setItem('eventora-role', accountRole)
+      else sessionStorage.removeItem('eventora-role')
     } else {
       sessionStorage.removeItem('eventora')
       sessionStorage.removeItem('eventora-email')
+      sessionStorage.removeItem('eventora-role')
     }
     setToken(value)
   }
@@ -140,6 +148,7 @@ function App() {
     return () => clearTimeout(timer)
   }, [token])
   useEffect(() => {
+    if (adminRoute) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
@@ -210,6 +219,23 @@ function App() {
     else browse({})
   }
   const book = event => setModal({page: token ? 'book' : 'login', event})
+  const account = token ? <Account email={sessionStorage.getItem('eventora-email')}
+    admin={admin} bookings={showBookings} signOut={signOut} />
+    : <button className="primary" onClick={() => setModal({page:'login'})}>Sign in</button>
+  if (adminRoute) return <>
+    <header><nav className="wrap">
+      <a className="brand" href="/"><span>E</span>Eventora</a>
+      <a href="/" className="ml-auto text-sm font-semibold">View website</a>
+      <div className="account">{account}</div>
+    </nav></header>
+    {!token ? <main className="empty">Sign in to access the admin dashboard.</main>
+      : !role ? <main className="empty">Sign in again to check your account role.
+        <button className="primary" onClick={signOut}>Sign in again</button></main>
+      : !admin ? <main className="empty"><h2 className="mx-auto">Access denied</h2>
+        <p>Only admins can access this dashboard.</p><a className="primary" href="/">Back to events</a></main>
+      : <Admin token={token} onExpired={signOut} />}
+    {modal && <EventFlow initial={modal} token={token} authenticate={authenticate} close={close} />}
+  </>
   return <>
     <header><nav className="wrap">
       <a className="brand" href="/"><span>E</span>Eventora</a>
@@ -217,11 +243,7 @@ function App() {
         <input type="search" maxLength={200} placeholder="Search events, venues, categories..." aria-label="Search events, venues"
           value={eventId || myBookings ? '' : filters.q || ''} onChange={e => update({q: e.target.value})} />
       </label>
-      <div className="account">
-        {token ? <Account email={sessionStorage.getItem('eventora-email')}
-          bookings={showBookings} signOut={signOut} />
-        : <button className="primary" onClick={() => setModal({page:'login'})}>Sign in</button>}
-      </div>
+      <div className="account">{account}</div>
     </nav></header>
     {myBookings ? <MyBookings token={token} revision={revision} book={book} explore={explore}
       back={() => browse({})} signIn={() => setModal({page:'login'})}
