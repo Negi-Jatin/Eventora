@@ -50,7 +50,13 @@ export function eventPayload(fields, original) {
   if (!original) body.seats_available = seatCount(fields.seats)
   const local = fields.date + 'T' + fields.time + (fields.time.length === 5 ? ':00' : '')
   if (!original || original.time_zone !== fields.time_zone ||
-      venueTime(original.starts_at, original.time_zone) !== local) {
+      venueTime(original.starts_at, original.time_zone) !== local ||
+      (fields.choice && Date.parse(fields.choice) !== Date.parse(original.starts_at))) {
+    try {
+      new Intl.DateTimeFormat('en', {timeZone:fields.time_zone})
+    } catch {
+      throw new Error('Choose a valid time zone such as Asia/Kolkata.')
+    }
     const options = startOptions(fields.date, fields.time, fields.time_zone)
     if (!options.length) throw new Error('This time does not exist in the selected time zone.')
     if (options.length > 1 && !options.includes(fields.choice)) throw new Error('Choose a UTC offset for this repeated time.')

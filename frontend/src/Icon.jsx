@@ -1,4 +1,10 @@
 const paths = {
+  plus: 'M12 4v16M4 12h16',
+  dots: 'M5 12h.1M12 12h.1M19 12h.1',
+  edit: 'M4 16L16 4l4 4L8 20l-5 1z M13 7l4 4',
+  photo: 'M3 4h18v16H3z M3 17l6-6 5 5 3-3 4 4 M16 9h.1',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  sold: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M5 19 19 5',
   eye: 'M2 12Q12 -3 22 12Q12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   hidden: 'M3 3l18 18 M9 5.5C14 4 19 7 22 12l-3 4 M5 8l-3 4q6 9 14 6 M10 10a3 3 0 0 0 4 4',
   logout: 'M10 4H4v16h6 M10 12h11m-5-5 5 5-5 5',
@@ -23,7 +29,7 @@ const paths = {
 
 export default function Icon({ name, size = 20 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    strokeWidth={name === 'dots' ? 3.5 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name] || paths.All} />
   </svg>
 }

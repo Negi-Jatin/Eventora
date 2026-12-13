@@ -69,6 +69,13 @@ After running the migration, create an admin from the backend directory with
 `uv run --locked python -m app.create_admin admin@example.com`. The command
 prompts for a password. Admins use the same login endpoint.
 
+For the isolated demo, set `$env:BOOKING_DATABASE_URL = "sqlite:///./eventora-demo.sqlite3"`
+in the PowerShell terminal used to create the admin. Open `/admin` or choose
+**Admin dashboard** in the account menu. The dashboard shows upcoming events,
+with 10 per page. Use the event menu to edit details, add seats, change the
+poster or remove the event. Event times use the selected venue time zone.
+If the poster upload fails after saving an event, retry just the poster.
+
 Admins can create events at `POST /api/events` with a bearer token. Send
 `event_code`, `name`, `venue`, `category`, a future `starts_at` with its
 UTC offset, the venue's IANA `time_zone`, `ticket_price_paise`, and
