@@ -4,6 +4,7 @@ import '@fontsource-variable/dm-sans'
 import './style.css'
 import { api, eventDate, money, pageSize, searchParams } from './catalog'
 import { Artwork } from './Artwork'
+import MyBookings from './MyBookings'
 import EventDetails from './EventDetails'
 import { Account } from './Account'
 import { expiresAt } from './auth'
@@ -13,6 +14,7 @@ import { Dialog, EventFlow } from './dialogs'
 const quickDates = {today:'Today', tomorrow:'Tomorrow', weekend:'This Weekend'}
 const readFilters = () => Object.fromEntries(new URLSearchParams(location.search))
 
+const bookingsRoute = () => /^\/my-bookings\/?$/.test(location.pathname)
 const eventRoute = () => location.pathname.match(/^\/events\/([^/]+)\/?$/)?.[1] || ''
 
 function Info({ event }) {
@@ -87,6 +89,7 @@ function Filters({ filters, update, close }) {
 }
 
 function App() {
+  const [myBookings, setMyBookings] = useState(bookingsRoute)
   const [eventId, setEventId] = useState(eventRoute)
   const [revision, setRevision] = useState(0)
   const [page, setPage] = useState({items:[], categories:[]})
@@ -106,6 +109,20 @@ function App() {
     load(filters)
   }
   const close = () => setModal(null)
+  function showBookings() {
+    close()
+    if (!myBookings) history.pushState(null, '', '/my-bookings')
+    setEventId('')
+    setMyBookings(true)
+    setRevision(n => n + 1)
+  }
+  function signOut() {
+    authenticate(null)
+    if (myBookings) browse({})
+  }
+  useEffect(() => {
+    if (myBookings && !token) setModal({page:'login'})
+  }, [myBookings, token])
   function authenticate(value, email) {
     if (value) {
       sessionStorage.setItem('eventora', value)
@@ -151,24 +168,26 @@ function App() {
     const restore = () => {
       close()
       const id = eventRoute()
+      setMyBookings(bookingsRoute())
       setEventId(id)
-      if (!id && new URLSearchParams(filters).toString() !== location.search.slice(1)) load(readFilters())
+      if (!id && !bookingsRoute() && new URLSearchParams(filters).toString() !== location.search.slice(1)) load(readFilters())
     }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
   }, [filters])
   useLayoutEffect(() => {
-    window.scrollTo(0, eventId ? 0 : history.state?.scroll || 0)
-  }, [eventId, filters])
+    window.scrollTo(0, eventId || myBookings ? 0 : history.state?.scroll || 0)
+  }, [eventId, myBookings, filters])
   function update(changes, reset = false) {
-    const params = new URLSearchParams(reset || eventId ? {} : filters)
+    const params = new URLSearchParams(reset || eventId || myBookings ? {} : filters)
     for (const [key, value] of Object.entries(changes)) {
       if (value) params.set(key, value)
       else params.delete(key)
     }
     const target = params.size ? '/?' + params : '/'
-    if (!eventId && 'q' in changes && filters.q) history.replaceState(null, '', target)
+    if (!myBookings && !eventId && 'q' in changes && filters.q) history.replaceState(null, '', target)
     else history.pushState(null, '', target)
+    setMyBookings(false)
     setEventId('')
     load(Object.fromEntries(params), 0, changes.q ? 350 : 0)
   }
@@ -183,6 +202,7 @@ function App() {
     if (!eventId) history.replaceState({scroll:window.scrollY}, '')
     const depth = eventId ? (history.state?.depth || 0) : 0
     history.pushState({depth:eventId && !depth ? 0 : depth + 1}, '', '/events/' + event.id)
+    setMyBookings(false)
     setEventId(event.id)
   }
   function back() {
@@ -195,15 +215,18 @@ function App() {
       <a className="brand" href="/"><span>E</span>Eventora</a>
       <label className="search"><Icon name="search" size={23} />
         <input type="search" maxLength={200} placeholder="Search events, venues, categories..." aria-label="Search events, venues"
-          value={eventId ? '' : filters.q || ''} onChange={e => update({q: e.target.value})} />
+          value={eventId || myBookings ? '' : filters.q || ''} onChange={e => update({q: e.target.value})} />
       </label>
       <div className="account">
         {token ? <Account email={sessionStorage.getItem('eventora-email')}
-          bookings={() => setModal({page:'history'})} signOut={() => authenticate(null)} />
+          bookings={showBookings} signOut={signOut} />
         : <button className="primary" onClick={() => setModal({page:'login'})}>Sign in</button>}
       </div>
     </nav></header>
-    {eventId ? <EventDetails key={eventId} id={eventId} explore={explore} book={book} back={back} revision={revision} />
+    {myBookings ? <MyBookings token={token} revision={revision} book={book} explore={explore}
+      back={() => browse({})} signIn={() => setModal({page:'login'})}
+      expired={() => authenticate(null)} refreshCatalog={() => load(filters)} />
+    : eventId ? <EventDetails key={eventId} id={eventId} explore={explore} book={book} back={back} revision={revision} />
     : <main className="wrap">
       {!!events.length && !filtered && (offset > 0 || (!loading && !error)) && <Hero events={events.slice(0, pageSize)} explore={explore} />}
       <div className="chips">{['', ...categories].map(value => {
@@ -270,10 +293,10 @@ function App() {
             <button key={category} onClick={() => browse({category})}>{category}</button>)}</div>
         </div>
         <div><strong>Account</strong>
-          <button onClick={() => setModal({page:token ? 'history' : 'login'})}>
+          <button onClick={token ? showBookings : () => setModal({page:'login'})}>
             {token ? 'My bookings' : 'Sign in'}
           </button>
-          {token ? <button onClick={() => authenticate(null)}>Sign out</button>
+          {token ? <button onClick={signOut}>Sign out</button>
             : <button onClick={() => setModal({page:'register'})}>Create account</button>}
         </div>
       </div>
@@ -282,7 +305,7 @@ function App() {
       </div>
     </div></footer>
     {modal?.page === 'filters' ? <Filters filters={filters} update={update} close={close} />
-      : modal && <EventFlow initial={modal} token={token} authenticate={authenticate} refresh={refresh} close={close} />}
+      : modal && <EventFlow showBookings={showBookings} initial={modal} token={token} authenticate={authenticate} refresh={refresh} close={close} />}
   </>
 }
 

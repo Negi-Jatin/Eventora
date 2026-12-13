@@ -1,0 +1,70 @@
+.my-bookings { max-width:1060px; min-height:65vh; }
+.my-bookings h1 { font-size:clamp(30px,4vw,44px); }
+.history-tabs { display:flex; gap:8px; margin:24px 0 30px; overflow:auto; scrollbar-width:thin; }
+.history-tabs button { padding:10px 19px; font-size:15px; white-space:nowrap; border-radius:30px; }
+.history-tabs button:hover { background:#edf8f3; }
+.ticket, .ticket-skeleton { border:1px solid var(--line); border-radius:18px; margin-bottom:20px; }
+.ticket-skeleton { height:184px; background:#edf5f1; }
+.ticket { display:grid; grid-template-columns:minmax(0,1fr) 28%; overflow-wrap:anywhere; box-shadow:0 3px 10px #082f2805; }
+.ticket-main { position:relative; padding:18px; align-self:center; }
+.ticket-summary { display:flex; gap:24px; align-items:center; }
+.ticket-main .ticket-summary > div:last-child { padding-bottom:32px; }
+.stub-photo { flex:none; width:208px; height:148px; overflow:hidden; background:#e5efe9; border-radius:12px; }
+.stub-photo img { object-position:50% 26%; }
+.stub-photo .fallback { font-size:13px; gap:6px; }
+.stub-photo svg { width:30px; height:30px; }
+.ticket-summary h3 { font-size:25px; margin:0 0 12px; }
+.ticket-summary p, .ticket-view { display:flex; align-items:center; gap:8px; }
+.ticket-summary p { margin:5px 0; font-size:15px; }
+.ticket-summary small { color:#4c625b; }
+.ticket-view { position:absolute; left:250px; bottom:26px; color:var(--green); font-size:15px; }
+.ticket-stub { position:relative; border-left:2px dashed #d2dcd8; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:15px; padding:18px 10px; }
+.ticket-stub::before,.ticket-stub::after { content:''; width:26px; height:14px; position:absolute; left:-14px; background:white; border:1px solid var(--line); }
+.ticket-stub::before { top:-1px; border-top:none; border-radius:0 0 26px 26px; }
+.ticket-stub::after { bottom:-1px; border-bottom:none; border-radius:26px 26px 0 0; }
+.booking-badge { display:inline-flex; align-items:center; gap:8px; color:#455160; background:#edf0f3; font-size:14px; font-weight:700; padding:6px 13px; border-radius:30px; width:fit-content; }
+.booking-badge::before { content:''; width:8px; height:8px; background:currentColor; border-radius:50%; }
+.booking-badge.confirmed,.booking-notice { background:#ddfae9; color:#076141; }
+.booking-badge.event_cancelled { color:#a12832; background:#ffe6e8; }
+.booking-badge.started { color:#325978; background:#e6f0f8; }
+.booking-notice { margin-bottom:18px; padding:14px; border-radius:10px; }
+.booking-notice[role=alert] { background:#fff3de; color:#75420a; }
+.ticket-stub .mint,.ticket-dialog .mint { margin:0; }
+.cancel-link,.cancel-confirm { color:#b32532; padding:7px 0; }
+.cancel-link:hover,.ticket-view:hover { text-decoration:underline; }
+.ticket-dialog { margin-top:20px; display:grid; gap:16px; font-size:15px; }
+.ticket-dialog .stub-photo { width:82px; height:96px; }
+.ticket-dialog .ticket-summary { gap:14px; }
+.ticket-dialog h3 { font-size:19px; margin:0; }
+.ticket-dialog .ticket-summary p { font-size:13px; }
+.ticket-dialog dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:9px; }
+.ticket-dialog dd { text-align:right; }
+.ticket-dialog dt,.booking-id { color:#52645f; }
+.booking-id { border-top:1px solid var(--line); padding-top:12px; }
+.booking-id button { float:right; color:var(--green); }
+.booking-id p { user-select:all; font-size:14px; margin-top:6px; }
+.cancel-summary { background:#f4f6f5; padding:14px; border-radius:14px; }
+.cancel-summary > div:last-child { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); display:flex; justify-content:space-between; }
+.cancel-warning { text-align:center; }
+.cancel-confirm { padding:12px; border:1px solid; border-radius:12px; }
+.cancel-confirm:hover { background:#fff1f3; }
+.my-bookings .empty h2 { margin:0; }
+@media(max-width:850px) {
+  .ticket-main .stub-photo { width:135px; }
+  .ticket-view { left:177px; }
+  .ticket-summary h3 { font-size:20px; }
+}
+@media(max-width:700px) {
+  .history-tabs { gap:4px; margin:16px 0 22px; }
+  .history-tabs button { padding:9px 12px; font-size:14px; }
+  .ticket { display:block; }
+  .ticket-main { padding:14px; }
+  .ticket-summary { gap:12px; }
+  .ticket-main .stub-photo { width:28%; height:135px; }
+  .ticket-summary p { font-size:13px; }
+  .ticket-view { left:calc(28% + 18px); bottom:19px; font-size:14px; }
+  .ticket-stub { border-left:0; border-top:1px dashed var(--line); display:flex; flex-direction:row; flex-wrap:wrap; justify-content:space-between; gap:12px; padding:16px; font-size:14px; }
+  .ticket-stub::before,.ticket-stub::after { display:none; }
+  .ticket-stub button { width:100%; }
+  .booking-badge { font-size:13px; padding:5px 10px; }
+}

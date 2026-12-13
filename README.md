@@ -161,6 +161,11 @@ Seat counts must be positive whole numbers.
 
 ### View my bookings
 
+Open `/my-bookings` from the account menu or booking confirmation. The page
+shows six bookings per batch, with tabs for all, upcoming, past, user-cancelled
+and event-cancelled bookings. Each card represents a separate booking.
+Book again opens a new booking at the current price if seats are available.
+
 `GET /api/bookings/me` returns the signed-in user's bookings, newest first.
 Each entry includes the original booking total and current event details.
 The booking's `cancelled_at` records user cancellation. The nested
@@ -222,6 +227,8 @@ The isolated demo imports the two sheets in `backend/demo_assets/` into
 individual poster records. Restarting the demo preserves admin edits and removals.
 
 ## Future enhancements
+
+**PDF tickets** would let users download a copy of a confirmed booking.
 
 **Partial cancellation** would let a user return selected tickets from a
 multi-ticket booking while keeping the remaining tickets confirmed. Only the

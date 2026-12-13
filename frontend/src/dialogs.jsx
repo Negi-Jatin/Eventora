@@ -23,15 +23,14 @@ export function Dialog({ title, close, children, booking, auth, locked }) {
 
 const titles = {
   login: 'Sign in', register: 'Create account', book: 'Book tickets',
-  success: 'Booking confirmed', history: 'My bookings',
+  success: 'Booking confirmed',
 }
 
-export function EventFlow({ initial, token, authenticate, close, refresh }) {
+export function EventFlow({ initial, token, authenticate, close, refresh, showBookings }) {
   const [page, setPage] = useState(initial.page)
   const [event, setEvent] = useState(initial.event)
   const [quantity, setQuantity] = useState(1)
   const [receipt, setReceipt] = useState(null)
-  const [history, setHistory] = useState([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
@@ -45,9 +44,8 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
       close()
       return
     }
-    if (!['book','history'].includes(page)) return
+    if (page !== 'book') return
     if (!token) {
-      setHistory([])
       setResume(page)
       navigate('login')
       setError('Your session expired. Please sign in again.')
@@ -55,22 +53,18 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
     }
     const controller = new AbortController()
     setReady(false)
-    const path = page === 'history' ? 'bookings/me' : 'public/events/' + id
+    const path = 'public/events/' + id
     api(path, {token, signal: controller.signal}).then(data => {
       if (controller.signal.aborted) return
-      if (page === 'history') setHistory(data)
-      else {
-        if (data.ticket_price_paise !== event.ticket_price_paise) {
-          setNotice('Price changed. Review the new total before confirming.')
-        }
-        setEvent(data)
-        setQuantity(n => Math.min(n, data.seats_available))
+      if (data.ticket_price_paise !== event.ticket_price_paise) {
+        setNotice('Price changed. Review the new total before confirming.')
       }
+      setEvent(data)
+      setQuantity(n => Math.min(n, data.seats_available))
       setReady(true)
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.status === 401) {
-        setHistory([])
         setResume(page)
         authenticate(null)
         navigate('login')
@@ -168,14 +162,7 @@ export function EventFlow({ initial, token, authenticate, close, refresh }) {
     {page === 'success' && <div className="grid gap-3 mt-5">
       <h3>{event.name}</h3><p>{receipt.ticket_count} tickets · {money(receipt.total_price_paise)}</p>
       <p className="text-sm">Booking ID {receipt.id}</p>
-      <button className="primary" onClick={() => navigate('history')}>My bookings</button>
-    </div>}
-    {page === 'history' && ready && <div className="mt-4">
-      {!history.length && <p>No bookings yet.</p>}
-      {history.map(item => <div className="py-3 border-t border-gray-200" key={item.id}>
-        <h3>{item.event.name}</h3><p>{eventDate(item.event, true)}</p>
-        <p>{item.ticket_count} tickets · {money(item.total_price_paise)} · {item.display_status.replaceAll('_',' ')}</p>
-      </div>)}
+      <button className="primary" onClick={showBookings}>My bookings</button>
     </div>}
   </Dialog>
 }

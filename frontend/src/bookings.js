@@ -31,3 +31,9 @@ export function unitPrice(item) {
 export async function cancelBooking(item, token, request = api) {
   return request('bookings/' + item.id + '/cancel', {token, body:{}})
 }
+
+export function cancellationMessage(status) {
+  if (status === 404 || status === 409) return 'Booking changed or unavailable. Check its latest status.'
+  if (status === 422) return 'Cancellation was rejected. Please check your booking.'
+  return 'Couldn’t confirm cancellation. Check your latest bookings before trying again.'
+}

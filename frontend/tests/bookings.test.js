@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { historyPath, mergePage, bookingActions, unitPrice, cancelBooking } from '../src/bookings.js'
+import { historyPath, mergePage, bookingActions, unitPrice, cancelBooking, cancellationMessage } from '../src/bookings.js'
 
 const booking = {
   id:'one', display_status:'confirmed', can_cancel:true, ticket_count:2, total_price_paise:259800,
   event:{id:'show', starts_at:'2031-01-01T00:00:00Z', cancelled_at:null},
 }
 const now = Date.parse('2030-01-01T00:00:00Z')
+
+test('distinguishes stale bookings, rejected input and an unknown outcome', () => {
+  for (const code of [404,409]) assert.match(cancellationMessage(code), /latest status/)
+  assert.match(cancellationMessage(422), /rejected/)
+  for (const code of [undefined,503]) assert.match(cancellationMessage(code), /confirm cancellation/)
+})
 
 test('request seven rows to show six and use backend status filters', () => {
   assert.equal(historyPath('', 0), 'bookings/me?limit=7&offset=0')
