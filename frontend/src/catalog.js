@@ -1,12 +1,14 @@
 export const apiOrigin = import.meta.env?.VITE_API_ORIGIN || ''
 
-export async function api(path, { body, token, signal } = {}) {
+export async function api(path, { body, token, signal, method } = {}) {
   const headers = {}
   if (token) headers.Authorization = 'Bearer ' + token
-  if (body) headers['Content-Type'] = 'application/json'
+  const multipart = body instanceof FormData
+  if (body && !multipart) headers['Content-Type'] = 'application/json'
   const response = await fetch(apiOrigin + '/api/' + path, {
-    method: body ? 'POST' : 'GET', headers, body: JSON.stringify(body), signal,
+    method: method || (body ? 'POST' : 'GET'), headers, body: multipart ? body : JSON.stringify(body), signal,
   })
+  if (response.status === 204) return null
   const result = await response.json().catch(() => null)
   if (!response.ok || !result) {
     const detail = result?.detail
