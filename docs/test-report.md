@@ -1,6 +1,6 @@
 # Eventora test report
 
-13 December 2026 · Application revision `96a787b` · Windows · Node.js 22.16.0
+13 December 2026 · Pre-publication test run · Windows · Node.js 22.16.0
 
 | Check | Working directory | Command | Result |
 | --- | --- | --- | --- |

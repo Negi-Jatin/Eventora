@@ -8,7 +8,7 @@ from a separate dashboard.
 The React frontend uses Vite and Tailwind. The FastAPI backend uses SQLAlchemy
 and SQLite. Prices are stored as integer paise and event times are stored in UTC.
 
-[Test report](docs/test-report.md) · [My AI Usage](#my-ai-usage) · [Conversation records](prompts/)
+[Test report](docs/test-report.md) · [My AI Usage](#my-ai-usage)
 
 ![Homepage with featured events, category filters and posters](docs/screenshots/home.jpg)
 
@@ -135,7 +135,7 @@ returns the same results as the upcoming list. Invalid filters return `422`.
 A database read failure returns `503` with `Events are temporarily unavailable.`
 
 Admins can replace all seven editable fields of an upcoming event with
-`PUT /api/events/{id}`, as required by the assessment. Omitting any editable
+`PUT /api/events/{id}`. Omitting any editable
 field returns `422`. The dashboard uses `PATCH /api/events/{id}`
 for partial edits so the admin can send
 only changed fields, such as `{"venue": "New venue"}`, instead of resending the
